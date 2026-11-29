@@ -510,6 +510,78 @@ def main_app():
     # ── Header (no user info shown publicly) ──────────────
     render_header()
 
+    # ── Model identity banner ─────────────────────────────
+    st.markdown(f"""
+    <div style="
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        padding: 14px 24px;
+        background: linear-gradient(135deg, {NAVY} 0%, #1e3a5f 60%, #0d2137 100%);
+        border-bottom: 3px solid {TEAL};
+        margin-bottom: 0;
+    ">
+        <!-- Acronym badge -->
+        <div style="
+            background: rgba(255,255,255,0.08);
+            border: 1.5px solid rgba(174,214,241,0.35);
+            border-radius: 10px;
+            padding: 6px 18px;
+            white-space: nowrap;
+            flex-shrink: 0;
+        ">
+            <span style="
+                font-size: 1.75rem;
+                font-weight: 900;
+                letter-spacing: 4px;
+                color: #AED6F1;
+                font-family: 'Segoe UI', Arial, sans-serif;
+            ">MMADF</span>
+        </div>
+
+        <!-- Divider line -->
+        <div style="
+            width: 2px;
+            height: 42px;
+            background: rgba(174,214,241,0.25);
+            flex-shrink: 0;
+        "></div>
+
+        <!-- Full name + tagline -->
+        <div style="display:flex; flex-direction:column; gap:3px;">
+            <span style="
+                font-size: 1.08rem;
+                font-weight: 700;
+                color: #FFFFFF;
+                letter-spacing: 0.3px;
+                font-family: 'Segoe UI', Arial, sans-serif;
+            ">Multi-Model Anomaly Detection Framework</span>
+            <span style="
+                font-size: 0.78rem;
+                color: rgba(174,214,241,0.70);
+                letter-spacing: 0.8px;
+                text-transform: uppercase;
+                font-family: 'Segoe UI', Arial, sans-serif;
+            ">AI-Driven &nbsp;·&nbsp; Database-Resident &nbsp;·&nbsp; Fraud Detection</span>
+        </div>
+
+        <!-- Right-side pill -->
+        <div style="margin-left:auto; flex-shrink:0;">
+            <span style="
+                background: rgba(26,107,74,0.45);
+                border: 1px solid rgba(26,107,74,0.7);
+                color: #A9DFBF;
+                font-size: 0.72rem;
+                font-weight: 600;
+                letter-spacing: 1px;
+                padding: 4px 12px;
+                border-radius: 20px;
+                text-transform: uppercase;
+            ">● Live System</span>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
     # ── All pages visible to everyone ─────────────────────
     pages = [
         "📊  Dashboard",
