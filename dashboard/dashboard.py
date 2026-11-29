@@ -505,38 +505,23 @@ def login_page():
 # ══════════════════════════════════════════════════════════
 def main_app():
     role  = st.session_state["role"]
-    name  = st.session_state["full_name"]
-    post  = st.session_state.get("border_post","SYSTEM")
+    post  = st.session_state.get("border_post", "ZIMRA / UZ Research")
 
-    # ── Header ────────────────────────────────────────────
-    render_header(name, role, post)
+    # ── Header (no user info shown publicly) ──────────────
+    render_header()
 
-    # ── Build page list ───────────────────────────────────
+    # ── All pages visible to everyone ─────────────────────
     pages = [
         "📊  Dashboard",
         "🚨  Alerts",
         "📈  Performance",
         "🔍  Score Explorer",
         "📄  Research",
+        "📝  Submit",
+        "👥  Declarants",
+        "📦  Commodities",
+        "⚙️  Detection",
     ]
-    if role in ["officer","admin"]:
-        pages += [
-            "📝  Submit",
-            "👥  Declarants",
-            "📦  Commodities",
-            "⚙️  Detection",
-        ]
-    if role == "admin":
-        pages += ["🏛  Admin"]
-
-    # Logout row — right-aligned above nav
-    lo1, lo2 = st.columns([10, 1])
-    with lo2:
-        if st.button("Logout", type="secondary",
-                     use_container_width=True):
-            for k in list(st.session_state.keys()):
-                del st.session_state[k]
-            st.rerun()
 
     # ── Tab-style main navigation ─────────────────────────
     page = main_nav(pages)
@@ -1803,9 +1788,16 @@ def main_app():
 
 
 # ══════════════════════════════════════════════════════════
-# ENTRY POINT
+# ENTRY POINT — Public access (no login required)
 # ══════════════════════════════════════════════════════════
-if not st.session_state.get("logged_in"):
-    login_page()
-else:
-    main_app()
+# Inject public-viewer defaults once per session so the rest
+# of main_app() gets the keys it expects without a login wall.
+if "logged_in" not in st.session_state:
+    st.session_state.update({
+        "logged_in":   True,
+        "role":        "viewer",
+        "full_name":   "Public Demo",
+        "border_post": "ZIMRA / UZ Research",
+        "user_id":     0,
+    })
+main_app()
