@@ -1778,7 +1778,7 @@ def main_app():
     st.markdown(
         f"<div class='footer'>"
         f"MMADF v1.0 &nbsp;·&nbsp; Multi-Model Anomaly Detection Framework &nbsp;·&nbsp; "
-        f"Mike Ngwere &nbsp;&amp;&nbsp; Ngonidzashe Zanamwe &nbsp;·&nbsp; 2026"
+        f"Mike Ngwere, Ngonidzashe Zanamwe &nbsp;&amp;&nbsp; Fortune Mashonganyika &nbsp;·&nbsp; 2026"
         f"</div>",
         unsafe_allow_html=True
     )
