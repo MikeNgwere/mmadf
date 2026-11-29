@@ -66,6 +66,12 @@ st.markdown(f"""
 header[data-testid="stHeader"] {{ display: none !important; }}
 
 /* ── Sticky banner + tabs ── */
+/* Allow sticky to propagate through Streamlit's inner wrapper divs */
+div[data-testid="stAppViewBlockContainer"],
+div[data-testid="stVerticalBlock"],
+div[data-testid="stVerticalBlockBorderWrapper"] {{
+    overflow: visible !important;
+}}
 
 /* Sticky MMADF banner (first element-container) */
 div[data-testid="stVerticalBlock"] > div[data-testid="element-container"]:nth-child(1) {{
@@ -74,7 +80,7 @@ div[data-testid="stVerticalBlock"] > div[data-testid="element-container"]:nth-ch
     z-index: 1000 !important;
 }}
 
-/* Sticky nav tabs — target the radio group wrapper directly */
+/* Sticky nav tabs */
 div[data-testid="stRadio"] {{
     position: sticky !important;
     top: 72px !important;
