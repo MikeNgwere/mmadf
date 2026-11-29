@@ -75,12 +75,14 @@ div[data-testid="stVerticalBlock"] > div[data-testid="element-container"]:nth-ch
     top: 0 !important;
     z-index: 1000 !important;
 }}
-/* Sticky nav tabs (second element-container) */
-div[data-testid="stVerticalBlock"] > div[data-testid="element-container"]:nth-child(2) {{
+
+/* Sticky nav tabs — target the radio group wrapper directly */
+div[data-testid="stRadio"] {{
     position: sticky !important;
-    top: 70px !important;
+    top: 72px !important;
     z-index: 999 !important;
     background: {WHITE} !important;
+    padding-bottom: 2px !important;
 }}
 
 /* ── Body typography ── */
