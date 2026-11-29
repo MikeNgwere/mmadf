@@ -1,0 +1,343 @@
+{
+  "cross_validation": {
+    "folds": [
+      {
+        "TP": 33,
+        "TN": 1377,
+        "FP": 95,
+        "FN": 95,
+        "precision": 0.258,
+        "recall": 0.258,
+        "f1": 0.258,
+        "fpr": 0.065
+      },
+      {
+        "TP": 28,
+        "TN": 1372,
+        "FP": 100,
+        "FN": 100,
+        "precision": 0.219,
+        "recall": 0.219,
+        "f1": 0.219,
+        "fpr": 0.068
+      },
+      {
+        "TP": 23,
+        "TN": 1367,
+        "FP": 105,
+        "FN": 105,
+        "precision": 0.18,
+        "recall": 0.18,
+        "f1": 0.18,
+        "fpr": 0.071
+      },
+      {
+        "TP": 34,
+        "TN": 1378,
+        "FP": 94,
+        "FN": 94,
+        "precision": 0.266,
+        "recall": 0.266,
+        "f1": 0.266,
+        "fpr": 0.064
+      },
+      {
+        "TP": 33,
+        "TN": 1377,
+        "FP": 95,
+        "FN": 95,
+        "precision": 0.258,
+        "recall": 0.258,
+        "f1": 0.258,
+        "fpr": 0.065
+      }
+    ],
+    "mean": {
+      "precision": 0.236,
+      "recall": 0.236,
+      "f1": 0.236,
+      "fpr": 0.067
+    },
+    "std": {
+      "precision": 0.033,
+      "recall": 0.033,
+      "f1": 0.033,
+      "fpr": 0.003
+    }
+  },
+  "mmadf": {
+    "level1": {
+      "threshold": 0.2802,
+      "TP": 38,
+      "TN": 1728,
+      "FP": 112,
+      "FN": 122,
+      "precision": 0.253,
+      "recall": 0.238,
+      "f1": 0.245,
+      "fpr": 0.061
+    },
+    "level2": {
+      "threshold": 0.3151,
+      "TP": 29,
+      "TN": 1786,
+      "FP": 54,
+      "FN": 131,
+      "precision": 0.349,
+      "recall": 0.181,
+      "f1": 0.239,
+      "fpr": 0.029
+    },
+    "if_weight": 0.5,
+    "lstm_weight": 0.5,
+    "lstm_95th_threshold": 0.0721
+  },
+  "baselines": {
+    "Rule-Based": {
+      "TP": 142,
+      "TN": 0,
+      "FP": 1840,
+      "FN": 18,
+      "precision": 0.072,
+      "recall": 0.888,
+      "f1": 0.133,
+      "fpr": 1.0
+    },
+    "One-Class SVM": {
+      "TP": 53,
+      "TN": 1664,
+      "FP": 176,
+      "FN": 107,
+      "precision": 0.231,
+      "recall": 0.331,
+      "f1": 0.272,
+      "fpr": 0.096
+    },
+    "LOF": {
+      "TP": 62,
+      "TN": 1697,
+      "FP": 143,
+      "FN": 98,
+      "precision": 0.302,
+      "recall": 0.388,
+      "f1": 0.34,
+      "fpr": 0.078
+    },
+    "Isolation Forest": {
+      "TP": 160,
+      "TN": 0,
+      "FP": 1840,
+      "FN": 0,
+      "precision": 0.08,
+      "recall": 1.0,
+      "f1": 0.148,
+      "fpr": 1.0
+    },
+    "Autoencoder": {
+      "TP": 107,
+      "TN": 1739,
+      "FP": 101,
+      "FN": 53,
+      "precision": 0.514,
+      "recall": 0.669,
+      "f1": 0.582,
+      "fpr": 0.055
+    },
+    "Temporal (LSTM)": {
+      "TP": 29,
+      "TN": 1775,
+      "FP": 65,
+      "FN": 131,
+      "precision": 0.309,
+      "recall": 0.181,
+      "f1": 0.228,
+      "fpr": 0.035
+    },
+    "XGBoost": {
+      "TP": 155,
+      "TN": 1837,
+      "FP": 3,
+      "FN": 5,
+      "precision": 0.981,
+      "recall": 0.969,
+      "f1": 0.975,
+      "fpr": 0.002
+    },
+    "Random Forest": {
+      "TP": 157,
+      "TN": 1839,
+      "FP": 1,
+      "FN": 3,
+      "precision": 0.994,
+      "recall": 0.981,
+      "f1": 0.987,
+      "fpr": 0.001
+    }
+  },
+  "mcnemar": {
+    "Rule-Based": {
+      "b": 18,
+      "c": 1850,
+      "chi2": 1794.733,
+      "p": 0.0
+    },
+    "One-Class SVM": {
+      "b": 33,
+      "c": 112,
+      "chi2": 41.959,
+      "p": 0.0
+    },
+    "LOF": {
+      "b": 91,
+      "c": 146,
+      "chi2": 12.304,
+      "p": 0.0005
+    },
+    "Isolation Forest": {
+      "b": 0,
+      "c": 1850,
+      "chi2": 1848.001,
+      "p": 0.0
+    },
+    "Autoencoder": {
+      "b": 72,
+      "c": 130,
+      "chi2": 16.084,
+      "p": 0.0001
+    },
+    "Temporal (LSTM)": {
+      "b": 96,
+      "c": 40,
+      "chi2": 22.243,
+      "p": 0.0
+    },
+    "XGBoost": {
+      "b": 112,
+      "c": 120,
+      "chi2": 0.211,
+      "p": 0.6458
+    },
+    "Random Forest": {
+      "b": 112,
+      "c": 120,
+      "chi2": 0.211,
+      "p": 0.6458
+    }
+  },
+  "sensitivity": {
+    "2%": {
+      "n_fraud": 200,
+      "TP": 7,
+      "TN": 1793,
+      "FP": 167,
+      "FN": 33,
+      "precision": 0.04,
+      "recall": 0.175,
+      "f1": 0.065,
+      "fpr": 0.085
+    },
+    "4%": {
+      "n_fraud": 400,
+      "TP": 20,
+      "TN": 1806,
+      "FP": 114,
+      "FN": 60,
+      "precision": 0.149,
+      "recall": 0.25,
+      "f1": 0.187,
+      "fpr": 0.059
+    },
+    "8%": {
+      "n_fraud": 800,
+      "TP": 37,
+      "TN": 1726,
+      "FP": 114,
+      "FN": 123,
+      "precision": 0.245,
+      "recall": 0.231,
+      "f1": 0.238,
+      "fpr": 0.062
+    },
+    "12%": {
+      "n_fraud": 1200,
+      "TP": 38,
+      "TN": 1723,
+      "FP": 117,
+      "FN": 122,
+      "precision": 0.245,
+      "recall": 0.238,
+      "f1": 0.241,
+      "fpr": 0.064
+    },
+    "16%": {
+      "n_fraud": 1600,
+      "TP": 51,
+      "TN": 1715,
+      "FP": 125,
+      "FN": 109,
+      "precision": 0.29,
+      "recall": 0.319,
+      "f1": 0.304,
+      "fpr": 0.068
+    }
+  },
+  "ablation": {
+    "IF_only": {
+      "TP": 38,
+      "TN": 1705,
+      "FP": 135,
+      "FN": 122,
+      "precision": 0.22,
+      "recall": 0.238,
+      "f1": 0.228,
+      "fpr": 0.073
+    },
+    "LSTM_only": {
+      "TP": 29,
+      "TN": 1775,
+      "FP": 65,
+      "FN": 131,
+      "precision": 0.309,
+      "recall": 0.181,
+      "f1": 0.228,
+      "fpr": 0.035
+    },
+    "Ensemble": {
+      "TP": 29,
+      "TN": 1786,
+      "FP": 54,
+      "FN": 131,
+      "precision": 0.349,
+      "recall": 0.181,
+      "f1": 0.239,
+      "fpr": 0.029
+    }
+  },
+  "metadata": {
+    "timestamp": "2026-11-29T13:47:25.818779",
+    "runtime_secs": 150.7,
+    "n_records": 10000,
+    "n_fraud": 800,
+    "fraud_prevalence": "8%",
+    "train_size": 8000,
+    "test_size": 2000,
+    "cv_folds": 5,
+    "random_state": 42,
+    "if_estimators": 200,
+    "if_contamination": 0.08,
+    "lstm_epochs": 15,
+    "lstm_hidden": 32,
+    "ensemble_weights": "0.5 IF + 0.5 LSTM",
+    "threshold_l1": 0.65,
+    "threshold_l2": 0.85,
+    "features": [
+      "value_deviation_ratio",
+      "hs_risk_category",
+      "declarant_risk_tier",
+      "submission_hour",
+      "freq_30d",
+      "freq_7d",
+      "days_since_last"
+    ]
+  }
+}

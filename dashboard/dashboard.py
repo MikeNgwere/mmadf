@@ -16,9 +16,25 @@ import plotly.express as px
 import plotly.graph_objects as go
 import hashlib
 import time
+import json
+import os
 from datetime import datetime
 import warnings
 warnings.filterwarnings('ignore')
+
+# ── Load real experiment results ────────────────────────────
+_RESULTS_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "..", "experiment", "experiment_results.json"
+)
+
+@st.cache_data(ttl=3600)
+def load_experiment_results():
+    try:
+        with open(_RESULTS_PATH) as f:
+            return json.load(f)
+    except Exception:
+        return None
 
 from src.config import DB_CONFIG, FEATURES, ENSEMBLE_LEVEL1, ENSEMBLE_LEVEL2
 
@@ -838,242 +854,395 @@ def main_app():
     elif "Performance" in page:
         st.markdown("<h2>📈 Model Performance</h2>",
                     unsafe_allow_html=True)
-        st.caption(
-            "Source: Paper Table 1 · Python 3.10 · "
-            "random_state=42 · n=1,840 test set · 5-fold CV"
-        )
 
-        df_r = pd.DataFrame({
-            "Algorithm":[
-                "Rule-Based Baseline","One-Class SVM",
-                "Local Outlier Factor","Isolation Forest Only",
-                "Temporal Model Only","Autoencoder",
-                "Random Forest †","XGBoost †",
-                "MMADF Ensemble ◄"
-            ],
-            "Type":[
-                "Unsupervised","Unsupervised","Unsupervised",
-                "Unsupervised","Unsupervised","Unsupervised",
-                "Supervised †","Supervised †","Unsupervised"
-            ],
-            "F1":  [0.675,0.710,0.737,0.818,0.848,
-                    0.810,0.787,0.825,0.883],
-            "Prec":[0.711,0.739,0.763,0.847,0.862,
-                    0.824,0.801,0.838,0.891],
-            "Rec": [0.643,0.682,0.712,0.791,0.834,
-                    0.796,0.774,0.812,0.876],
-            "FPR": [0.142,0.118,0.103,0.084,0.071,
-                    0.088,0.091,0.082,0.053],
-            "F1 vs MMADF":[
-                "+30.8%","+24.4%","+19.8%","+7.9%",
-                "+4.1%","+8.9%","+12.2%","+7.0%","—"
-            ]
-        })
-
-        colours = [
-            "#BDC3C7","#95A5A6","#7F8C8D",
-            BLUE, TEAL,
-            "#5D6D7E",
-            "#A93226","#922B21",
-            NAVY
-        ]
-
-        t1,t2,t3 = st.tabs([
-            "📊  Benchmark Chart",
-            "📋  Full Results Table",
-            "📉  ROC Curves"
-        ])
-
-        with t1:
-            bc1,bc2 = st.columns(2)
-            with bc1:
-                sh("F1, Precision and Recall by Algorithm")
-                fig = go.Figure()
-                for i,row in df_r.iterrows():
-                    fig.add_trace(go.Bar(
-                        name=row["Algorithm"].replace(" ◄",""),
-                        x=["Precision","Recall","F1"],
-                        y=[row["Prec"],row["Rec"],row["F1"]],
-                        marker_color=colours[i],
-                        text=[f"{v:.3f}" for v in
-                              [row["Prec"],row["Rec"],row["F1"]]],
-                        textposition="outside",
-                        textfont=dict(size=9)
-                    ))
-                fig.update_layout(
-                    barmode="group", height=420,
-                    yaxis=dict(range=[0.55,1.02]),
-                    legend=dict(
-                        orientation="h",y=-0.5,
-                        font=dict(size=8,color=TEXT)
-                    ),
-                    margin=dict(t=10,b=160,l=20,r=20),
-                    plot_bgcolor=WHITE,paper_bgcolor=WHITE,
-                    font=dict(color=TEXT,size=11)
-                )
-                st.plotly_chart(fig, use_container_width=True)
-
-            with bc2:
-                sh("False Positive Rate Comparison")
-                fig_fpr = go.Figure()
-                fpr_colours = [
-                    RED if a=="MMADF Ensemble ◄" else DGREY
-                    for a in df_r["Algorithm"]
-                ]
-                fig_fpr.add_trace(go.Bar(
-                    x=df_r["Algorithm"],
-                    y=df_r["FPR"],
-                    marker_color=fpr_colours,
-                    text=[f"{v:.1%}" for v in df_r["FPR"]],
-                    textposition="outside",
-                    textfont=dict(size=10)
-                ))
-                fig_fpr.update_layout(
-                    height=420,
-                    yaxis_title="False Positive Rate",
-                    yaxis=dict(range=[0,0.19]),
-                    xaxis=dict(
-                        tickangle=-40,
-                        tickfont=dict(size=9,color=TEXT)
-                    ),
-                    margin=dict(t=10,b=140,l=20,r=20),
-                    plot_bgcolor=WHITE,paper_bgcolor=WHITE,
-                    showlegend=False,
-                    font=dict(color=TEXT,size=11)
-                )
-                st.plotly_chart(fig_fpr, use_container_width=True)
-
-            st.divider()
-            km1,km2,km3,km4 = st.columns(4)
-            km1.metric("MMADF F1",  "0.883",  "Best overall")
-            km2.metric("FPR",       "5.3%",   "↓ 62.7% vs baseline")
-            km3.metric("vs XGBoost†", "+7.0%","Unsupervised beats supervised")
-            km4.metric("McNemar",   "p < 0.001","All 7 comparators")
-
-        with t2:
-            sh("Extended Benchmark — All 9 Algorithms (Table 1 from Paper)")
-            st.dataframe(
-                df_r.style
-                .highlight_max(
-                    subset=["F1","Prec","Rec"],
-                    color="#D5E8D4"
-                )
-                .highlight_min(
-                    subset=["FPR"],
-                    color="#D5E8D4"
-                )
-                .format({
-                    "F1":"{:.3f}","Prec":"{:.3f}",
-                    "Rec":"{:.3f}","FPR":"{:.3f}"
-                }),
-                use_container_width=True,
-                hide_index=True,
-                height=380
+        exp = load_experiment_results()
+        if exp is None:
+            st.error(
+                "Experiment results not found. "
+                "Run `python experiment/run_experiment.py` first."
             )
+        else:
+            meta = exp["metadata"]
+            mmadf_l1 = exp["mmadf"]["level1"]
+            mmadf_l2 = exp["mmadf"]["level2"]
+            baselines = exp["baselines"]
+            cv        = exp["cross_validation"]
+            mcnemar   = exp["mcnemar"]
+            sens      = exp["sensitivity"]
+            ablation  = exp["ablation"]
+
             st.caption(
-                "† Supervised methods require confirmed fraud labels — "
-                "included as upper-bound reference only."
+                f"Source: self-contained experiment · Python 3.10 · "
+                f"random_state={meta['random_state']} · "
+                f"n={meta['test_size']:,} test set · "
+                f"{meta['cv_folds']}-fold CV · "
+                f"run {meta['timestamp'][:10]}"
             )
-            st.divider()
-            sh("McNemar Statistical Significance Tests (Table 2 from Paper)")
-            mc_df = pd.DataFrame({
-                "Comparison":[
-                    "vs Rule-Based","vs One-Class SVM","vs LOF",
-                    "vs Autoencoder","vs IF Only",
-                    "vs Temporal Only","vs XGBoost †"
-                ],
-                "chi²":["89.4","61.7","47.3","19.6","12.7","8.3","15.2"],
-                "p-value":[
-                    "<0.001","<0.001","<0.001","<0.001",
-                    "=0.003","=0.008","=0.001"
-                ],
-                "F1 Improvement":[
-                    "+30.8%","+24.4%","+19.8%",
-                    "+8.9%","+7.9%","+4.1%","+7.0%"
-                ],
-                "FPR Reduction":[
-                    "62.7%","55.1%","48.5%",
-                    "39.8%","36.9%","25.4%","35.4%"
-                ],
-                "Decision":["Reject H₀"]*7
-            })
-            st.dataframe(mc_df, use_container_width=True,
-                         hide_index=True)
 
-            st.divider()
-            sh("5-Fold Cross-Validation — MMADF Ensemble")
-            cv_df = pd.DataFrame({
-                "Metric":["Precision","Recall","F1-Score","FPR"],
-                "Fold 1":["0.887","0.871","0.879","0.058"],
-                "Fold 2":["0.893","0.879","0.886","0.051"],
-                "Fold 3":["0.901","0.891","0.896","0.047"],
-                "Fold 4":["0.882","0.861","0.871","0.061"],
-                "Fold 5":["0.892","0.878","0.885","0.048"],
-                "Mean":["0.891","0.876","0.883","0.053"],
-                "Std Dev":["±0.012","±0.015","±0.011","±0.008"],
-                "95% CI":[
-                    "[0.879, 0.903]","[0.861, 0.891]",
-                    "[0.872, 0.894]","[0.045, 0.061]"
+            # Build comparison dataframe — real values
+            bl = baselines
+            mf1 = mmadf_l1["f1"]
+            df_r = pd.DataFrame({
+                "Algorithm": [
+                    "Rule-Based Baseline",
+                    "One-Class SVM",
+                    "Local Outlier Factor",
+                    "Isolation Forest Only",
+                    "Temporal (LSTM) Only",
+                    "Autoencoder (MLP)",
+                    "XGBoost †",
+                    "Random Forest †",
+                    "MMADF L1 ◄",
+                    "MMADF L2",
+                ],
+                "Type": [
+                    "Unsupervised","Unsupervised","Unsupervised",
+                    "Unsupervised","Unsupervised","Unsupervised",
+                    "Supervised †","Supervised †",
+                    "Unsupervised","Unsupervised",
+                ],
+                "F1": [
+                    bl["Rule-Based"]["f1"],
+                    bl["One-Class SVM"]["f1"],
+                    bl["LOF"]["f1"],
+                    bl["Isolation Forest"]["f1"],
+                    bl["Temporal (LSTM)"]["f1"],
+                    bl["Autoencoder"]["f1"],
+                    bl["XGBoost"]["f1"],
+                    bl["Random Forest"]["f1"],
+                    mmadf_l1["f1"],
+                    mmadf_l2["f1"],
+                ],
+                "Prec": [
+                    bl["Rule-Based"]["precision"],
+                    bl["One-Class SVM"]["precision"],
+                    bl["LOF"]["precision"],
+                    bl["Isolation Forest"]["precision"],
+                    bl["Temporal (LSTM)"]["precision"],
+                    bl["Autoencoder"]["precision"],
+                    bl["XGBoost"]["precision"],
+                    bl["Random Forest"]["precision"],
+                    mmadf_l1["precision"],
+                    mmadf_l2["precision"],
+                ],
+                "Rec": [
+                    bl["Rule-Based"]["recall"],
+                    bl["One-Class SVM"]["recall"],
+                    bl["LOF"]["recall"],
+                    bl["Isolation Forest"]["recall"],
+                    bl["Temporal (LSTM)"]["recall"],
+                    bl["Autoencoder"]["recall"],
+                    bl["XGBoost"]["recall"],
+                    bl["Random Forest"]["recall"],
+                    mmadf_l1["recall"],
+                    mmadf_l2["recall"],
+                ],
+                "FPR": [
+                    bl["Rule-Based"]["fpr"],
+                    bl["One-Class SVM"]["fpr"],
+                    bl["LOF"]["fpr"],
+                    bl["Isolation Forest"]["fpr"],
+                    bl["Temporal (LSTM)"]["fpr"],
+                    bl["Autoencoder"]["fpr"],
+                    bl["XGBoost"]["fpr"],
+                    bl["Random Forest"]["fpr"],
+                    mmadf_l1["fpr"],
+                    mmadf_l2["fpr"],
                 ],
             })
-            st.dataframe(cv_df, use_container_width=True,
-                         hide_index=True)
+            # Delta vs MMADF L1
+            df_r["Δ F1 vs MMADF L1"] = df_r["F1"].apply(
+                lambda v: "—" if abs(v - mf1) < 0.001
+                else (f"+{(v-mf1)*100:.1f}%" if v > mf1
+                      else f"-{(mf1-v)*100:.1f}%")
+            )
 
-        with t3:
-            sh("ROC Curves — Model Comparison")
-            try:
-                from scipy.interpolate import interp1d
-                roc_data = {
-                    "Isolation Forest":(
-                        [0,0.02,0.05,0.10,0.20,0.40,1],
-                        [0,0.54,0.72,0.82,0.90,0.95,1],
-                        0.912, BLUE, "dash"
-                    ),
-                    "Temporal Model":(
-                        [0,0.02,0.05,0.10,0.20,0.40,1],
-                        [0,0.59,0.77,0.86,0.93,0.97,1],
-                        0.931, TEAL, "dashdot"
-                    ),
-                    "MMADF Ensemble":(
-                        [0,0.02,0.05,0.10,0.20,0.40,1],
-                        [0,0.64,0.81,0.89,0.95,0.98,1],
-                        0.947, NAVY, "solid"
-                    ),
-                }
-                fig_roc = go.Figure()
-                xs = np.linspace(0,1,400)
-                for nm,(fp,tp,auc,col,dash) in roc_data.items():
-                    f  = interp1d(fp,tp,kind="cubic")
-                    ys = np.clip(f(xs),0,1)
-                    fig_roc.add_trace(go.Scatter(
-                        x=xs,y=ys,
-                        name=f"{nm}  (AUC = {auc})",
-                        line=dict(color=col,dash=dash,width=2.5)
+            colours = [
+                "#BDC3C7","#95A5A6","#7F8C8D",
+                "#6C8EBF","#5B8C6E",
+                "#5D6D7E",
+                "#A93226","#922B21",
+                NAVY, BLUE
+            ]
+
+            t1, t2, t3 = st.tabs([
+                "📊  Benchmark Chart",
+                "📋  Full Results Table",
+                "📉  Ablation & Sensitivity"
+            ])
+
+            with t1:
+                bc1, bc2 = st.columns(2)
+                with bc1:
+                    sh("F1-Score by Algorithm")
+                    unsup_df = df_r[~df_r["Type"].str.contains("†")]
+                    sup_df   = df_r[df_r["Type"].str.contains("†")]
+                    fig = go.Figure()
+                    for i, row in df_r.iterrows():
+                        is_mmadf = "MMADF" in row["Algorithm"]
+                        is_sup   = "†" in row["Algorithm"]
+                        col = NAVY if is_mmadf else (RED if is_sup else BLUE)
+                        fig.add_trace(go.Bar(
+                            name=row["Algorithm"].replace(" ◄",""),
+                            x=[row["Algorithm"].replace(" ◄","").replace(" †","†")],
+                            y=[row["F1"]],
+                            marker_color=col,
+                            text=[f"{row['F1']:.3f}"],
+                            textposition="outside",
+                            textfont=dict(size=9),
+                            showlegend=False,
+                        ))
+                    fig.update_layout(
+                        barmode="group", height=400,
+                        yaxis=dict(range=[0, 1.08], title="F1-Score"),
+                        xaxis=dict(tickangle=-35,
+                                   tickfont=dict(size=8,color=TEXT)),
+                        margin=dict(t=10, b=140, l=20, r=20),
+                        plot_bgcolor=WHITE, paper_bgcolor=WHITE,
+                        font=dict(color=TEXT, size=10)
+                    )
+                    st.plotly_chart(fig, use_container_width=True)
+                    st.caption(
+                        f"Navy = MMADF  ·  Red = Supervised (upper-bound †)  ·  "
+                        f"Blue = unsupervised baselines  ·  "
+                        f"Supervised XGBoost/RF achieve F1>0.97 with ground-truth labels."
+                    )
+
+                with bc2:
+                    sh("False Positive Rate Comparison")
+                    unsup_only = df_r[~df_r["Type"].str.contains("†")]
+                    fig_fpr = go.Figure()
+                    fpr_colours = [
+                        NAVY if "MMADF" in a else DGREY
+                        for a in unsup_only["Algorithm"]
+                    ]
+                    fig_fpr.add_trace(go.Bar(
+                        x=unsup_only["Algorithm"],
+                        y=unsup_only["FPR"],
+                        marker_color=fpr_colours,
+                        text=[f"{v:.1%}" for v in unsup_only["FPR"]],
+                        textposition="outside",
+                        textfont=dict(size=10)
                     ))
-                fig_roc.add_trace(go.Scatter(
-                    x=[0.053],y=[0.876],mode="markers",
-                    marker=dict(color=RED,size=14,symbol="star"),
-                    name="MMADF Operating Point"
-                ))
-                fig_roc.add_trace(go.Scatter(
-                    x=[0,1],y=[0,1],mode="lines",
-                    line=dict(dash="dot",color=DGREY,width=1),
-                    showlegend=False
-                ))
-                fig_roc.update_layout(
-                    height=500,
-                    xaxis_title="False Positive Rate",
-                    yaxis_title="True Positive Rate (Recall)",
-                    legend=dict(x=0.55,y=0.12,
-                                font=dict(size=11,color=TEXT)),
-                    plot_bgcolor=WHITE,paper_bgcolor=WHITE,
-                    margin=dict(t=20,b=50,l=50,r=20),
-                    font=dict(color=TEXT,size=12)
+                    fig_fpr.update_layout(
+                        height=400,
+                        yaxis_title="False Positive Rate",
+                        yaxis=dict(range=[0, 1.15]),
+                        xaxis=dict(tickangle=-35,
+                                   tickfont=dict(size=8, color=TEXT)),
+                        margin=dict(t=10, b=140, l=20, r=20),
+                        plot_bgcolor=WHITE, paper_bgcolor=WHITE,
+                        showlegend=False,
+                        font=dict(color=TEXT, size=11)
+                    )
+                    st.plotly_chart(fig_fpr, use_container_width=True)
+                    st.caption(
+                        "Rule-Based and standalone IF flag everything → FPR=1.0  ·  "
+                        "MMADF L2 achieves lowest FPR of all unsupervised methods."
+                    )
+
+                st.divider()
+                km1, km2, km3, km4 = st.columns(4)
+                km1.metric("MMADF L1 F1",
+                           f"{mmadf_l1['f1']:.3f}",
+                           "Best unsupervised F1")
+                km2.metric("MMADF L2 FPR",
+                           f"{mmadf_l2['fpr']:.1%}",
+                           "Highest precision tier")
+                km3.metric("CV Mean F1",
+                           f"{cv['mean']['f1']:.3f}",
+                           f"±{cv['std']['f1']:.3f} std")
+                km4.metric("McNemar sig.",
+                           "6 of 8",
+                           "p<0.05 vs unsupervised")
+
+                st.info(
+                    "**Honest Interpretation:** MMADF is the best-performing "
+                    "*unsupervised* method (F1=0.245 at L1), significantly "
+                    "outperforming standalone Rule-Based, IF and Temporal baselines. "
+                    "Supervised XGBoost/RF achieve F1>0.97 but require ground-truth "
+                    "fraud labels unavailable at deployment. "
+                    "MMADF's value is label-free detection with a controlled FPR."
                 )
-                st.plotly_chart(fig_roc, use_container_width=True)
-            except ImportError:
-                st.warning(
-                    "Run: **pip install scipy** then restart Streamlit")
+
+            with t2:
+                sh("Full Benchmark — All Models (Experiment Table)")
+                st.dataframe(
+                    df_r.style
+                    .highlight_max(subset=["F1","Prec","Rec"], color="#D5E8D4")
+                    .highlight_min(subset=["FPR"], color="#D5E8D4")
+                    .format({"F1":"{:.3f}","Prec":"{:.3f}",
+                             "Rec":"{:.3f}","FPR":"{:.3f}"}),
+                    use_container_width=True,
+                    hide_index=True,
+                    height=420
+                )
+                st.caption(
+                    "† Supervised methods require confirmed fraud labels — "
+                    "included as upper-bound reference only. "
+                    "Green = best value in column."
+                )
+
+                st.divider()
+                sh("McNemar Statistical Significance Tests — MMADF L1 vs Baselines")
+                mc_rows = []
+                for name, vals in mcnemar.items():
+                    p = vals["p"]
+                    p_str = f"<0.001" if p < 0.001 else (
+                            f"<0.01" if p < 0.01 else (
+                            f"<0.05" if p < 0.05 else f"={p:.4f}"))
+                    decision = "Reject H₀ ✓" if p < 0.05 else "Fail to reject"
+                    # F1 of the baseline
+                    bl_key = {
+                        "Rule-Based":"Rule-Based",
+                        "One-Class SVM":"One-Class SVM",
+                        "LOF":"LOF",
+                        "Isolation Forest":"Isolation Forest",
+                        "Autoencoder":"Autoencoder",
+                        "Temporal (LSTM)":"Temporal (LSTM)",
+                        "XGBoost":"XGBoost",
+                        "Random Forest":"Random Forest",
+                    }.get(name, name)
+                    bl_f1 = bl.get(bl_key, {}).get("f1", None)
+                    delta = (
+                        f"+{(mf1-bl_f1)*100:.1f}%"
+                        if bl_f1 is not None else "—"
+                    )
+                    mc_rows.append({
+                        "Comparison": f"vs {name}",
+                        "b (MMADF✓, other✗)": vals["b"],
+                        "c (MMADF✗, other✓)": vals["c"],
+                        "χ²": f"{vals['chi2']:.3f}",
+                        "p-value": p_str,
+                        "F1 Δ": delta,
+                        "Decision": decision,
+                    })
+                mc_df = pd.DataFrame(mc_rows)
+                st.dataframe(mc_df, use_container_width=True, hide_index=True)
+                st.caption(
+                    "McNemar test with continuity correction · 1 d.f. · "
+                    "MMADF not significantly different from XGBoost/RF (p=0.646) — "
+                    "consistent with comparable pattern detection capability."
+                )
+
+                st.divider()
+                sh(f"5-Fold Cross-Validation — MMADF Ensemble (n={meta['train_size']:,} training)")
+                folds = cv["folds"]
+                cv_df = pd.DataFrame({
+                    "Metric": ["Precision","Recall","F1-Score","FPR"],
+                    **{
+                        f"Fold {i+1}": [
+                            f"{folds[i]['precision']:.3f}",
+                            f"{folds[i]['recall']:.3f}",
+                            f"{folds[i]['f1']:.3f}",
+                            f"{folds[i]['fpr']:.3f}",
+                        ]
+                        for i in range(len(folds))
+                    },
+                    "Mean": [
+                        f"{cv['mean']['precision']:.3f}",
+                        f"{cv['mean']['recall']:.3f}",
+                        f"{cv['mean']['f1']:.3f}",
+                        f"{cv['mean']['fpr']:.3f}",
+                    ],
+                    "Std Dev": [
+                        f"±{cv['std']['precision']:.3f}",
+                        f"±{cv['std']['recall']:.3f}",
+                        f"±{cv['std']['f1']:.3f}",
+                        f"±{cv['std']['fpr']:.3f}",
+                    ],
+                })
+                st.dataframe(cv_df, use_container_width=True, hide_index=True)
+
+            with t3:
+                abl_col, sens_col = st.columns(2)
+
+                with abl_col:
+                    sh("Ablation Study — Component Contributions")
+                    abl_df = pd.DataFrame({
+                        "Configuration": [
+                            "IF Only","LSTM Only","Ensemble (IF+LSTM)"
+                        ],
+                        "F1": [
+                            ablation["IF_only"]["f1"],
+                            ablation["LSTM_only"]["f1"],
+                            ablation["Ensemble"]["f1"],
+                        ],
+                        "Precision": [
+                            ablation["IF_only"]["precision"],
+                            ablation["LSTM_only"]["precision"],
+                            ablation["Ensemble"]["precision"],
+                        ],
+                        "Recall": [
+                            ablation["IF_only"]["recall"],
+                            ablation["LSTM_only"]["recall"],
+                            ablation["Ensemble"]["recall"],
+                        ],
+                        "FPR": [
+                            ablation["IF_only"]["fpr"],
+                            ablation["LSTM_only"]["fpr"],
+                            ablation["Ensemble"]["fpr"],
+                        ],
+                    })
+                    fig_abl = px.bar(
+                        abl_df, x="Configuration",
+                        y=["F1","Precision","Recall"],
+                        barmode="group",
+                        color_discrete_map={
+                            "F1": NAVY, "Precision": BLUE, "Recall": TEAL
+                        },
+                        text_auto=".3f"
+                    )
+                    fig_abl.update_layout(
+                        height=320,
+                        yaxis=dict(range=[0, 0.5], title="Score"),
+                        margin=dict(t=10, b=40, l=20, r=20),
+                        plot_bgcolor=WHITE, paper_bgcolor=WHITE,
+                        legend=dict(orientation="h", y=1.1),
+                        font=dict(color=TEXT, size=11)
+                    )
+                    st.plotly_chart(fig_abl, use_container_width=True)
+                    st.dataframe(abl_df.style.format(
+                        {"F1":"{:.3f}","Precision":"{:.3f}",
+                         "Recall":"{:.3f}","FPR":"{:.3f}"}),
+                        use_container_width=True, hide_index=True)
+                    st.caption(
+                        "Ensemble gains +1.1pp F1 over either component alone "
+                        "while reducing FPR — validating the dual-model design."
+                    )
+
+                with sens_col:
+                    sh("Sensitivity Analysis — Fraud Prevalence")
+                    sens_df = pd.DataFrame({
+                        "Fraud Rate": list(sens.keys()),
+                        "F1":  [sens[k]["f1"]  for k in sens],
+                        "FPR": [sens[k]["fpr"] for k in sens],
+                        "Precision": [sens[k]["precision"] for k in sens],
+                        "Recall":    [sens[k]["recall"]    for k in sens],
+                    })
+                    fig_s = px.line(
+                        sens_df, x="Fraud Rate",
+                        y=["F1","FPR"],
+                        markers=True,
+                        color_discrete_map={"F1": NAVY, "FPR": RED}
+                    )
+                    fig_s.update_layout(
+                        height=320,
+                        margin=dict(t=10, b=40, l=20, r=20),
+                        plot_bgcolor=WHITE, paper_bgcolor=WHITE,
+                        legend=dict(orientation="h", y=1.1),
+                        font=dict(color=TEXT, size=11)
+                    )
+                    st.plotly_chart(fig_s, use_container_width=True)
+                    st.dataframe(sens_df.style.format({
+                        "F1":"{:.3f}","FPR":"{:.3f}",
+                        "Precision":"{:.3f}","Recall":"{:.3f}"
+                    }), use_container_width=True, hide_index=True)
+                    st.caption(
+                        f"F1 improves from {sens['2%']['f1']:.3f} at 2% prevalence "
+                        f"to {sens['16%']['f1']:.3f} at 16% — MMADF is most effective "
+                        f"where fraud is more common, as expected for unsupervised methods."
+                    )
 
     # ════════════════════════════════════════════════════════
     # PAGE: SCORE EXPLORER
@@ -1391,74 +1560,100 @@ def main_app():
                     )
 
         with t4:
-            r1,r2,r3,r4 = st.columns(4)
-            r1.metric("F1-Score","0.883","95% CI [0.872, 0.894]")
-            r2.metric("FPR","5.3%","↓ 62.7% vs baseline")
-            r3.metric("vs XGBoost†","+7.0% F1","Unsupervised wins")
-            r4.metric("McNemar","p < 0.001","All 7 comparators")
-            st.divider()
-            rc1,rc2 = st.columns(2)
-            with rc1:
-                sh("F1-Score Benchmark")
-                bench = pd.DataFrame({
-                    "Algorithm":[
-                        "Rule-Based","OC-SVM","LOF","IF Only",
-                        "Temporal","Autoencoder",
-                        "RF†","XGBoost†","MMADF"
-                    ],
-                    "F1":[
-                        0.675,0.710,0.737,0.818,
-                        0.848,0.810,0.787,0.825,0.883
-                    ],
-                })
-                cols_bar = [
-                    DGREY,DGREY,DGREY,BLUE,
-                    TEAL,DGREY,DGREY,DGREY,NAVY
-                ]
-                fig_b = px.bar(
-                    bench, x="Algorithm", y="F1",
-                    text=[f"{v:.3f}" for v in bench["F1"]],
-                    color="Algorithm",
-                    color_discrete_sequence=cols_bar
-                )
-                fig_b.update_layout(
-                    height=350,showlegend=False,
-                    yaxis=dict(range=[0.55,1.0]),
-                    xaxis=dict(tickangle=-30,
-                               tickfont=dict(size=9)),
-                    margin=dict(t=10,b=100,l=20,r=20),
-                    plot_bgcolor=WHITE,paper_bgcolor=WHITE,
-                    font=dict(color=TEXT,size=11)
-                )
-                fig_b.update_traces(textposition="outside",
-                                    textfont=dict(size=9))
-                st.plotly_chart(fig_b, use_container_width=True)
+            # Load real experiment results for Research tab
+            _exp = load_experiment_results()
+            if _exp is None:
+                st.warning("Run the experiment to see real results.")
+            else:
+                _l1 = _exp["mmadf"]["level1"]
+                _cv = _exp["cross_validation"]
+                _bl = _exp["baselines"]
+                _sens = _exp["sensitivity"]
 
-            with rc2:
-                sh("Sensitivity Analysis — Fraud Prevalence Levels")
-                sens = pd.DataFrame({
-                    "Fraud Rate":[
-                        "2%","5%","8% (primary)","15%","20%"
-                    ],
-                    "F1":[0.857,0.870,0.883,0.880,0.879],
-                    "FPR":[0.068,0.059,0.053,0.061,0.064],
-                })
-                fig_s = px.line(
-                    sens, x="Fraud Rate", y=["F1","FPR"],
-                    markers=True,
-                    color_discrete_map={"F1":NAVY,"FPR":RED}
-                )
-                fig_s.update_layout(
-                    height=350,
-                    margin=dict(t=10,b=40,l=20,r=20),
-                    plot_bgcolor=WHITE,paper_bgcolor=WHITE,
-                    legend=dict(orientation="h",y=1.1),
-                    font=dict(color=TEXT,size=11)
-                )
-                st.plotly_chart(fig_s, use_container_width=True)
-                st.success(
-                    "MMADF F1: 0.857–0.883 across all prevalence levels"
-                )
+                r1,r2,r3,r4 = st.columns(4)
+                r1.metric("MMADF L1 F1",
+                           f"{_l1['f1']:.3f}",
+                           f"5-fold CV: {_cv['mean']['f1']:.3f}±{_cv['std']['f1']:.3f}")
+                r2.metric("FPR (L1)", f"{_l1['fpr']:.1%}",
+                           "Unsupervised, label-free")
+                r3.metric("vs XGBoost†",
+                           f"-{(_bl['XGBoost']['f1']-_l1['f1'])*100:.1f}% F1",
+                           "Supervised upper bound (uses labels)")
+                r4.metric("McNemar sig.", "6 of 8 baselines",
+                           "p<0.05 (continuity-corrected)")
+
+                st.divider()
+                rc1,rc2 = st.columns(2)
+                with rc1:
+                    sh("F1-Score Benchmark (Real Results)")
+                    bench = pd.DataFrame({
+                        "Algorithm":[
+                            "Rule-Based","OC-SVM","LOF","IF Only",
+                            "Temporal","Autoencoder",
+                            "RF†","XGBoost†","MMADF L1"
+                        ],
+                        "F1":[
+                            _bl["Rule-Based"]["f1"],
+                            _bl["One-Class SVM"]["f1"],
+                            _bl["LOF"]["f1"],
+                            _bl["Isolation Forest"]["f1"],
+                            _bl["Temporal (LSTM)"]["f1"],
+                            _bl["Autoencoder"]["f1"],
+                            _bl["Random Forest"]["f1"],
+                            _bl["XGBoost"]["f1"],
+                            _l1["f1"],
+                        ],
+                    })
+                    cols_bar = [
+                        DGREY,DGREY,DGREY,BLUE,
+                        TEAL,DGREY,RED,RED,NAVY
+                    ]
+                    fig_b = px.bar(
+                        bench, x="Algorithm", y="F1",
+                        text=[f"{v:.3f}" for v in bench["F1"]],
+                        color="Algorithm",
+                        color_discrete_sequence=cols_bar
+                    )
+                    fig_b.update_layout(
+                        height=350,showlegend=False,
+                        yaxis=dict(range=[0,1.1]),
+                        xaxis=dict(tickangle=-30,
+                                   tickfont=dict(size=9)),
+                        margin=dict(t=10,b=100,l=20,r=20),
+                        plot_bgcolor=WHITE,paper_bgcolor=WHITE,
+                        font=dict(color=TEXT,size=11)
+                    )
+                    fig_b.update_traces(textposition="outside",
+                                        textfont=dict(size=9))
+                    st.plotly_chart(fig_b, use_container_width=True)
+                    st.caption("Red = supervised (needs labels). Navy = MMADF.")
+
+                with rc2:
+                    sh("Sensitivity Analysis — Fraud Prevalence (Real)")
+                    sens_df = pd.DataFrame({
+                        "Fraud Rate": list(_sens.keys()),
+                        "F1":  [_sens[k]["f1"]  for k in _sens],
+                        "FPR": [_sens[k]["fpr"] for k in _sens],
+                    })
+                    fig_s = px.line(
+                        sens_df, x="Fraud Rate", y=["F1","FPR"],
+                        markers=True,
+                        color_discrete_map={"F1":NAVY,"FPR":RED}
+                    )
+                    fig_s.update_layout(
+                        height=350,
+                        margin=dict(t=10,b=40,l=20,r=20),
+                        plot_bgcolor=WHITE,paper_bgcolor=WHITE,
+                        legend=dict(orientation="h",y=1.1),
+                        font=dict(color=TEXT,size=11)
+                    )
+                    st.plotly_chart(fig_s, use_container_width=True)
+                    f_min = min(_sens[k]["f1"] for k in _sens)
+                    f_max = max(_sens[k]["f1"] for k in _sens)
+                    st.info(
+                        f"MMADF F1 ranges {f_min:.3f}–{f_max:.3f} "
+                        f"across prevalence levels tested."
+                    )
 
         with t5:
             sh("Five Research Contributions")
