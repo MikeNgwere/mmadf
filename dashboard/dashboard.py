@@ -62,6 +62,27 @@ st.markdown(f"""
     max-width: 100% !important;
 }}
 
+/* ── Hide Streamlit default top header ── */
+header[data-testid="stHeader"] {{ display: none !important; }}
+
+/* ── Sticky banner + tabs ── */
+section[data-testid="stMain"] {{ overflow: visible !important; }}
+.main {{ overflow: visible !important; }}
+
+/* Sticky MMADF banner (first element-container) */
+div[data-testid="stVerticalBlock"] > div[data-testid="element-container"]:nth-child(1) {{
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 1000 !important;
+}}
+/* Sticky nav tabs (second element-container) */
+div[data-testid="stVerticalBlock"] > div[data-testid="element-container"]:nth-child(2) {{
+    position: sticky !important;
+    top: 70px !important;
+    z-index: 999 !important;
+    background: {WHITE} !important;
+}}
+
 /* ── Body typography ── */
 body, p, div, span, label {{
     color: {TEXT};
@@ -506,9 +527,6 @@ def login_page():
 def main_app():
     role  = st.session_state["role"]
     post  = st.session_state.get("border_post", "ZIMRA / UZ Research")
-
-    # ── Header (no user info shown publicly) ──────────────
-    render_header()
 
     # ── Model identity banner ─────────────────────────────
     st.markdown(
