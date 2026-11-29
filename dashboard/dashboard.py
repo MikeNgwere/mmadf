@@ -66,8 +66,6 @@ st.markdown(f"""
 header[data-testid="stHeader"] {{ display: none !important; }}
 
 /* ── Sticky banner + tabs ── */
-section[data-testid="stMain"] {{ overflow: visible !important; }}
-.main {{ overflow: visible !important; }}
 
 /* Sticky MMADF banner (first element-container) */
 div[data-testid="stVerticalBlock"] > div[data-testid="element-container"]:nth-child(1) {{
