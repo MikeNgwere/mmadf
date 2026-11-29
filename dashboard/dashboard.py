@@ -1,7 +1,7 @@
 # =============================================================
 # MMADF Dashboard — Professional Academic Design
 # Tab-style navigation | Journal-appropriate colours
-# MCS 504 Database Engineering | Mike Ngwere | R186209Q
+# MMADF — Multi-Model Anomaly Detection Framework
 # =============================================================
 
 import sys
@@ -516,7 +516,6 @@ def main_app():
         "🚨  Alerts",
         "📈  Performance",
         "🔍  Score Explorer",
-        "📄  Research",
         "📝  Submit",
         "👥  Declarants",
         "📦  Commodities",
@@ -1162,8 +1161,7 @@ def main_app():
             </p>
             <p style="color:rgba(255,255,255,0.55);
                       margin:0;font-size:0.80rem;">
-                Mike Ngwere &nbsp;·&nbsp; Zanamwe Ngonidzashe &nbsp;·&nbsp;
-                University of Zimbabwe &nbsp;·&nbsp; 2026
+                Mike Ngwere &nbsp;·&nbsp; Ngonidzashe Zanamwe &nbsp;·&nbsp; 2026
             </p>
         </div>
         """, unsafe_allow_html=True)
@@ -1780,8 +1778,7 @@ def main_app():
     st.markdown(
         f"<div class='footer'>"
         f"MMADF v1.0 &nbsp;·&nbsp; Multi-Model Anomaly Detection Framework &nbsp;·&nbsp; "
-        f"Mike Ngwere &nbsp;&amp;&nbsp; Zanamwe Ngonidzashe &nbsp;·&nbsp; "
-        f"University of Zimbabwe &nbsp;·&nbsp; 2026"
+        f"Mike Ngwere &nbsp;&amp;&nbsp; Ngonidzashe Zanamwe &nbsp;·&nbsp; 2026"
         f"</div>",
         unsafe_allow_html=True
     )
