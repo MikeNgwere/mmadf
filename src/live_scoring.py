@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from bisect import insort
 from functools import lru_cache
+import io
 from pathlib import Path
 import math
 import os
@@ -209,7 +210,11 @@ def fit_artifacts(df, f, windows):
     tau2 = float(np.quantile(scores[cal_normal], .95, method="higher"))
     if not tau2 >= tau1:
         raise ValueError("Incorrect calibrated threshold ordering")
+    # Independent IF-only cutoffs support paired live diagnostic comparisons.
+    if_tau1 = float(np.quantile(normalized_if[cal_normal], .90, method="higher"))
+    if_tau2 = float(np.quantile(normalized_if[cal_normal], .95, method="higher"))
     result = dict(
+        if_tau1=if_tau1, if_tau2=if_tau2,
         version=MODEL_VERSION, scaler=scaler, if_model=detector,
         lstm_state={k:v.cpu() for k,v in net.state_dict().items()},
         if_quantiles=if_q, temporal_quantiles=temporal_q,
@@ -219,17 +224,39 @@ def fit_artifacts(df, f, windows):
         calibration_sample_count=int(len(cal_normal)),
         features=list(FEATURES), sequence_length=SEQ_LEN
     )
-    MODEL_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = MODEL_FILE.with_suffix(".tmp")
-    joblib.dump(result, tmp)
-    os.replace(tmp, MODEL_FILE)
+    # Persist in PostgreSQL, not only ephemeral Streamlit Cloud filesystem.
+    buffer = io.BytesIO()
+    joblib.dump(result, buffer)
+    with _connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                INSERT INTO public.mmadf_model_artifacts
+                    (model_version,artifact,metadata)
+                VALUES (%s,%s,%s)
+                ON CONFLICT(model_version) DO NOTHING
+                RETURNING model_version
+            """, (MODEL_VERSION, psycopg2.Binary(buffer.getvalue()), Json({
+                "tau1":tau1,"tau2":tau2,"if_tau1":if_tau1,"if_tau2":if_tau2,
+                "if_weight":weight,"training_normal":len(train_normal),
+                "calibration_normal":len(cal_normal),"sequence_length":SEQ_LEN,
+                "score_type":"continuous_unbounded","label":"MMADF V2 LSTM",
+                "training_end_dec_id":int(df.iloc[cut-1]["dec_id"])
+            })))
+            inserted = cur.fetchone()
+            if not inserted:
+                cur.execute("SELECT artifact FROM public.mmadf_model_artifacts WHERE model_version=%s", (MODEL_VERSION,))
+                return joblib.load(io.BytesIO(bytes(cur.fetchone()[0])))
     return result
 
 
 @lru_cache(maxsize=1)
 def load_or_fit():
-    if MODEL_FILE.exists():
-        artifact = joblib.load(MODEL_FILE)
+    with _connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT artifact FROM public.mmadf_model_artifacts WHERE model_version=%s", (MODEL_VERSION,))
+            row = cur.fetchone()
+    if row is not None:
+        artifact = joblib.load(io.BytesIO(bytes(row[0])))
         if (artifact.get("version") == MODEL_VERSION
                 and artifact.get("features") == FEATURES
                 and artifact.get("sequence_length") == SEQ_LEN):
