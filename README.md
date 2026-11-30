@@ -8,6 +8,8 @@
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.30-FF4B4B)](https://streamlit.io/)
 [![License](https://img.shields.io/badge/License-Academic-lightgrey)](#license)
 
+> **MMADF V2 implementation note (30 November 2026).** The live-scoring-v2 branch replaces the legacy statistical temporal profile with a genuine PyTorch LSTM, fixes causal transaction features, removes score clipping, calibrates thresholds, and calculates descriptive F1/FPR directly from versioned PostgreSQL scores. Historical figures in earlier releases/accepted manuscript were not validated by this operational system and must not be reused as V2 results. On first execution, V2 trains and stores a frozen model in Supabase, computes a sealed chronological holdout, and only then scores new or selected records. **Until the branch is merged and the deployed Streamlit app is tested, V2 is not live.**
+
 ---
 
 ## 📋 Overview
@@ -32,18 +34,9 @@ The framework combines **Isolation Forest** point anomaly detection with **tempo
 
 ---
 
-## 📊 Key Results
+## 📊 Verified Metrics
 
-| Metric | MMADF Ensemble | Rule-Based Baseline | Improvement |
-|---|---|---|---|
-| F1-Score | **0.883** (±0.011) | 0.675 | +30.8% |
-| Precision | **0.891** | 0.711 | +25.3% |
-| Recall | **0.876** | 0.643 | +36.2% |
-| False Positive Rate | **5.3%** | 14.2% | −62.7% |
-
-Evaluated against 7 algorithmic baselines (One-Class SVM, LOF, Isolation Forest, Temporal Model, Autoencoder, Random Forest, XGBoost) with 5-fold cross-validation and McNemar significance testing — **p < 0.001 against all comparators**.
-
----
+The operational model now reports precision, recall, F1-score, and FPR using the current `anomaly_scores` model version and confirmed fraud labels. Its first fit reserves a chronological training prefix (60%), calibration partition (20%), and sealed holdout (20%). A paired exact McNemar test compares MMADF Level 2 and calibrated IF on that holdout. Live Performance labels in-sample diagnostic metrics separately and does not interpret them as independent validation. **No universal statistical superiority is claimed.**
 
 ## 🏗 System Architecture
 
@@ -194,22 +187,13 @@ python3 src/ensemble.py
 
 ---
 
-## 🧪 Reproducing Evaluation Results
+## 🧪 Reproducing Operational V2 Results
 
-```bash
-source venv/bin/activate
-pip install scipy -q
-python3 eval_pipeline.py
-```
+Install `requirements.txt` (includes CPU-only PyTorch), configure `DB_HOST`, `DB_USER`, `DB_NAME`, and `DB_PASSWORD` in the **server environment**, and run `streamlit run dashboard/dashboard.py`. Choose **Detection → Run MMADF V2 Detection Cycle**. The first run trains the frozen IF and genuine LSTM on the existing historical dataset, calibrates two alert tiers, computes a sealed chronological holdout, and persists the model binary/metadata to `mmadf_model_artifacts`. Scoring writes the current version to `anomaly_scores` and archives overwritten legacy scores and alert states to `mmadf_score_history` and `mmadf_alert_history`. **Submit → Submit & Score** then processes each new declaration directly, with no separate evaluation import. Existing Model Performance displays version-specific metrics and the holdout test results.
 
-This reproduces the 5-fold cross-validation results, McNemar significance tests, and benchmark comparisons reported in the accompanying research paper (Tables 1–2).
+Output formulae: IF score `-score_samples(X)`; temporal score = MSE of LSTM sequence reconstruction; each component normalised using normal-training median and 95th percentile; hybrid `alpha * z_IF + (1-alpha) * z_LSTM`, falling back to IF when insufficient entity history; alerts use strict `>` comparisons against calibrated 10%/5% normal-calibration FPR budgets. Scores are not calibrated probabilities and can fall outside 0–1.
 
-**Environment for reported results:**
-- Python 3.10.12, Ubuntu 22.04 LTS (WSL2)
-- scikit-learn 1.3.2, numpy 1.24.4
-- `random_state=42` throughout
-
----
+This is **on-submit and on-batch real-time scoring**, not a background streaming service. Any externally inserted data still requires running a detection batch or adding a separately deployed worker. Independent real-world validation is not yet available.
 
 ## 📐 Database Schema Highlights
 
@@ -251,21 +235,7 @@ Derived from STRIDE threat modelling applied to relational transaction systems:
 
 ## 📈 Model Performance Summary
 
-| Algorithm | F1-Score | FPR | Type |
-|---|---|---|---|
-| Rule-Based Baseline | 0.675 | 14.2% | Unsupervised |
-| One-Class SVM | 0.710 | 11.8% | Unsupervised |
-| Local Outlier Factor | 0.737 | 10.3% | Unsupervised |
-| Isolation Forest Only | 0.818 | 8.4% | Unsupervised |
-| Temporal Model Only | 0.848 | 7.1% | Unsupervised |
-| Autoencoder | 0.810 | 8.8% | Unsupervised |
-| Random Forest † | 0.787 | 9.1% | Supervised |
-| XGBoost † | 0.825 | 8.2% | Supervised |
-| **MMADF Ensemble** | **0.883** | **5.3%** | **Unsupervised** |
-
-† Supervised methods require confirmed fraud labels — included as upper-bound reference only. MMADF, operating without labels, outperforms both supervised comparators.
-
----
+Do not use the historical figures from legacy `experiment_results.json` as current performance. In the deployed V2 system, performance is computed from versioned PostgreSQL scores. A sealed chronological holdout is calculated when the operational model is first trained and stored with its artifact metadata. It is independent of weight and threshold selection. Metrics will be available after the V2 batch is initiated.
 
 ## 🌍 Deployment
 
