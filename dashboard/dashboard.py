@@ -1494,18 +1494,18 @@ def main_app():
             sh("C6 — Feature Distributions: Anomalous vs Normal Transactions (All 7 MMADF Features)")
             df_feat = query(f"""
                 SELECT
-                    f.value_deviation_ratio,
-                    f.hs_risk_category,
-                    f.declarant_risk_tier,
-                    f.submission_hour,
-                    f.freq_30d,
-                    f.freq_7d,
-                    f.days_since_last,
+                    (s.feature_vector->>'value_deviation_ratio')::float  AS value_deviation_ratio,
+                    (s.feature_vector->>'hs_risk_category')::float       AS hs_risk_category,
+                    (s.feature_vector->>'declarant_risk_tier')::float    AS declarant_risk_tier,
+                    (s.feature_vector->>'submission_hour')::float        AS submission_hour,
+                    (s.feature_vector->>'freq_30d')::float               AS freq_30d,
+                    (s.feature_vector->>'freq_7d')::float                AS freq_7d,
+                    (s.feature_vector->>'days_since_last')::float        AS days_since_last,
                     CASE WHEN s.ensemble_score >= {ENSEMBLE_LEVEL2} THEN 'Anomalous (L2)'
                          WHEN s.ensemble_score >= {ENSEMBLE_LEVEL1} THEN 'Anomalous (L1)'
                          ELSE 'Normal' END AS status
-                FROM feature_vectors f
-                JOIN anomaly_scores s ON s.dec_id=f.dec_id
+                FROM anomaly_scores s
+                WHERE s.feature_vector IS NOT NULL
                 LIMIT 2000
             """)
 
@@ -1519,6 +1519,8 @@ def main_app():
                     ("freq_7d",               "Frequency (7-day)",       "Transactions in 7 days"),
                     ("days_since_last",       "Days Since Last",         "Days between transactions"),
                 ]
+                # keep only features that actually exist as columns
+                features_meta = [(c,l,u) for c,l,u in features_meta if c in df_feat.columns]
                 color_map = {
                     "Normal":        BLUE,
                     "Anomalous (L1)": AMBER,
