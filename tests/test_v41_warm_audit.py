@@ -34,6 +34,18 @@ class TestV41Audit(unittest.TestCase):
         self.assertTrue(np.isfinite(metrics.f1).all())
         self.assertEqual(len(risk),2)
 
+    def test_single_mode_reduces_shadow_workload(self):
+        df=synthetic_df()
+        rows,details,risk=evaluate_warm_ablation(
+            df,seed=42,epochs=1,modes=("as_stored",))
+        self.assertEqual(len(rows),6)
+        self.assertEqual(len(details),6)
+        self.assertEqual(set(rows.feature_mode),{"as_stored"})
+        self.assertTrue(np.isfinite(rows["f1"]).all())
+        self.assertEqual(len(risk),2)
+        with self.assertRaisesRegex(ValueError,"Unknown"):
+            evaluate_warm_ablation(df,seed=42,epochs=1,modes=("invalid",))
+
     def test_neutral_features_are_not_driven_by_current_risk_values(self):
         data=synthetic_df()
         # Two models with risk fields neutralized should have identical
