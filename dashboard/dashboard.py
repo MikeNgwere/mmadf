@@ -2071,6 +2071,33 @@ def main_app():
                                mime="text/csv",key="download_v31")
             st.caption(v31["disclaimer"])
 
+        st.divider()
+        sh("V3.2 Dedicated Cold-Start IF — Shadow Validation")
+        st.caption("Tests seven-feature dedicated cold-start IF with commodity baselines "
+                   "built from training declarants only. Existing IF–LSTM V2 scoring, "
+                   "alerts and historical records remain unchanged.")
+        if st.button("▶ Run V3.2 Cold-Start Comparison",
+                     key="run_v32_shadow",use_container_width=True):
+            with st.spinner("Evaluating group-disjoint V3.2 cold-start candidates..."):
+                try:
+                    from src.v32_coldstart import run_v32_study
+                    st.session_state["v32_study"]=run_v32_study()
+                    st.success("V3.2 exploratory shadow study completed.")
+                except Exception as err:
+                    st.error("V3.2 study failed; operational V2 was not modified.")
+                    st.caption(f"{type(err).__name__}: {err}")
+        v32=st.session_state.get("v32_study")
+        if v32:
+            st.warning(v32["note"])
+            st.dataframe(v32["summary"],hide_index=True,use_container_width=True)
+            sh("Paired differences: V3.2 minus each comparison arm")
+            st.dataframe(v32["paired"],hide_index=True,use_container_width=True)
+            with st.expander("Complete per-seed confusion metrics"):
+                st.dataframe(v32["metrics"],hide_index=True,use_container_width=True)
+            st.download_button("Download V3.2 per-seed CSV",
+                               data=v32["metrics"].to_csv(index=False).encode("utf-8"),
+                               file_name="mmadf_v32_group_splits.csv",
+                               mime="text/csv",key="v32_download")
     # ════════════════════════════════════════════════════════
     # PAGE: ADMIN
     # ════════════════════════════════════════════════════════
