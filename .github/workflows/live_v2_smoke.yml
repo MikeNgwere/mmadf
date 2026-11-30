@@ -4,6 +4,9 @@ on:
     branches: [live-scoring-v2]
   pull_request:
     branches: [main]
+concurrency:
+  group: live-v2-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   validate:
     runs-on: ubuntu-latest
