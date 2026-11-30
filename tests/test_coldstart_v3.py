@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from src.conditional_calibration import calibrate_regimes, classify_regimes, confusion
+from src.v3_shadow_compare import group_disjoint_cold_validation
 from src.live_scoring_v3 import (
     MODEL_VERSION, SEQ_LEN, causal_features, fit_artifacts, score_dataframe,
 )
@@ -51,6 +52,29 @@ class TestColdStartThresholds(unittest.TestCase):
 
 
 class TestV3Training(unittest.TestCase):
+    def test_group_disjoint_cold_start_test(self):
+        rows=[]
+        start=datetime(2026,1,1)
+        for entity in range(100):
+            for j in range(12):
+                rows.append(dict(
+                    dec_id=entity*12+j+1,declarant_id=entity+1,
+                    hs_code="1001" if j%2 else "1002",origin_country="ZWE",
+                    declared_value_usd=100.+j+entity%5,
+                    submission_time=start+timedelta(hours=entity*12+j),
+                    hs_risk_category=3,declarant_risk_tier=2,
+                    is_fraud_confirmed=(j==0 and entity%5==0)
+                ))
+        frame=pd.DataFrame(rows)
+        report=group_disjoint_cold_validation(frame)
+        self.assertEqual(report["train_declarants"],70)
+        self.assertEqual(report["cal_declarants"],15)
+        self.assertEqual(report["test_declarants"],15)
+        self.assertLessEqual(report["test_transactions"],60)
+        self.assertEqual(report["level1"]["n"],report["level2"]["n"])
+        self.assertGreaterEqual(report["level1"]["fpr"],0.)
+        self.assertLessEqual(report["level1"]["fpr"],1.)
+
     def test_frozen_artifact_and_full_lstm_inference(self):
         n=600
         start=datetime(2025,1,1)
