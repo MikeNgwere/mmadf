@@ -2213,6 +2213,44 @@ def main_app():
                 data=v4["details"].to_csv(index=False).encode("utf-8"),
                 file_name="mmadf_v4_calibration_details.csv",
                 mime="text/csv",key="download_v4_detail")
+        st.divider()
+        sh("V4.1 Controlled Warm-Model Ablation & Feature-Time Audit")
+        st.caption("Compares IF-only, genuine LSTM-only and IF+LSTM on the EXACT "
+                   "same established-declarant test records. Independently "
+                   "calibrated thresholds for each method. Includes a "
+                   "risk-feature neutralisation test because current risk "
+                   "tiers lack effective-dated snapshots.")
+        if st.button("▶ Run V4.1 Ablation & Leakage Audit",
+                     use_container_width=True,key="run_v41_audit"):
+            with st.spinner("Training paired warm models and auditing risk features..."):
+                try:
+                    from src.v41_warm_audit import run_v41_study
+                    st.session_state["v41_audit"]=run_v41_study()
+                    st.success("V4.1 research study completed; V2 remains operational.")
+                except Exception as err:
+                    st.error("V4.1 study failed; operational scoring is unchanged.")
+                    st.caption(f"{type(err).__name__}: {err}")
+        v41=st.session_state.get("v41_audit")
+        if v41:
+            st.warning(v41["note"])
+            sh("Matched warm-declarant ablation")
+            st.dataframe(v41["metrics"],hide_index=True,use_container_width=True)
+            sh("Calibration / test score distribution")
+            st.dataframe(v41["calibration"],hide_index=True,use_container_width=True)
+            sh("Risk feature-time provenance")
+            st.dataframe(v41["feature_audit"],hide_index=True,use_container_width=True)
+            st.download_button("Download V4.1 warm ablation CSV",
+                v41["metrics"].to_csv(index=False).encode("utf-8"),
+                file_name="mmadf_v41_warm_ablation.csv",
+                mime="text/csv",key="v41_metrics_export")
+            st.download_button("Download V4.1 calibration audit CSV",
+                v41["calibration"].to_csv(index=False).encode("utf-8"),
+                file_name="mmadf_v41_calibration_audit.csv",
+                mime="text/csv",key="v41_cal_export")
+            st.download_button("Download V4.1 feature-time audit CSV",
+                v41["feature_audit"].to_csv(index=False).encode("utf-8"),
+                file_name="mmadf_v41_feature_time_audit.csv",
+                mime="text/csv",key="v41_features_export")
     # ════════════════════════════════════════════════════════
     # PAGE: ADMIN
     # ════════════════════════════════════════════════════════
