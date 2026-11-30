@@ -2022,6 +2022,21 @@ def main_app():
                      f"c={report['exact_mcnemar']['c']}, "
                      f"exact p={report['exact_mcnemar']['p']:.5g}")
             st.caption("A small p-value does not prove superior F1 or generalisation.")
+            group_test=report.get("cold_start_group_test")
+            if group_test:
+                sh("Separate held-out declarant test — cold-start only")
+                st.caption("A distinct IF model is trained on different declarants "
+                           "from those used to set thresholds and evaluate. "
+                           "It is not the deployed V3 model, nor external validation.")
+                g1,g2,g3=st.columns(3)
+                g1.metric("Train declarants",group_test["train_declarants"])
+                g2.metric("Threshold declarants",group_test["cal_declarants"])
+                g3.metric("Test declarants",group_test["test_declarants"])
+                st.dataframe(pd.DataFrame([
+                    dict(tier=tier,**group_test[tier])
+                    for tier in ("level1","level2")
+                ]),hide_index=True,use_container_width=True)
+                st.caption(group_test["caveat"])
             with st.expander("Calibration details"):
                 st.json(report["v3_policy"])
 
