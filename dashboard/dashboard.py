@@ -630,20 +630,22 @@ def main_app():
         """, unsafe_allow_html=True)
 
         k1,k2,k3,k4,k5,k6 = st.columns(6)
+        if not live_v2:
+            st.warning("Existing V1 scores are not genuine LSTM outputs. Run MMADF V2 from Detection.")
         total  = query("SELECT COUNT(*) n FROM declarations").iloc[0,0]
-        scored = query("SELECT COUNT(*) n FROM anomaly_scores").iloc[0,0]
-        l1     = query("SELECT COUNT(*) n FROM alerts WHERE alert_level=1").iloc[0,0]
-        l2     = query("SELECT COUNT(*) n FROM alerts WHERE alert_level=2").iloc[0,0]
+        scored = query("SELECT COUNT(*) n FROM anomaly_scores WHERE model_version=%s", (MODEL_VERSION,)).iloc[0,0]
+        l1     = query("SELECT COUNT(*) n FROM alerts a JOIN anomaly_scores s ON s.score_id=a.score_id WHERE a.alert_level=1 AND s.model_version=%s", (MODEL_VERSION,)).iloc[0,0]
+        l2     = query("SELECT COUNT(*) n FROM alerts a JOIN anomaly_scores s ON s.score_id=a.score_id WHERE a.alert_level=2 AND s.model_version=%s", (MODEL_VERSION,)).iloc[0,0]
         flagged= query("SELECT COUNT(*) n FROM declarations WHERE status='flagged'").iloc[0,0]
-        avg_s  = query("SELECT ROUND(AVG(ensemble_score)::numeric,3) n FROM anomaly_scores").iloc[0,0]
+        avg_s  = query("SELECT ROUND(AVG(ensemble_score)::numeric,3) n FROM anomaly_scores WHERE model_version=%s", (MODEL_VERSION,)).iloc[0,0]
 
         k1.metric("Transactions",    f"{total:,}")
-        k2.metric("Scored",          f"{scored:,}")
+        k2.metric("V2 Scored",          f"{scored:,}")
         k3.metric("L1 Alerts",       l1)
         k4.metric("L2 Alerts",       l2,
                   delta=f"threshold ≥{tau2}",
                   delta_color="inverse")
-        k5.metric("Flagged",         flagged)
+        k5.metric("Flagged (all versions)",         flagged)
         k6.metric("Avg Score",       avg_s or "—")
 
         st.markdown("<br>", unsafe_allow_html=True)
@@ -657,6 +659,7 @@ def main_app():
                             THEN 'Fraud' ELSE 'Normal' END AS label
                 FROM anomaly_scores s
                 JOIN declarations d ON d.dec_id=s.dec_id
+                WHERE s.model_version='mmadf-v2-lstm-2026'
                 ORDER BY RANDOM() LIMIT 3000
             """)
             if not df_s.empty:
@@ -686,11 +689,11 @@ def main_app():
         with c2:
             sh("Fraud Type Breakdown")
             df_t = query("""
-                SELECT fraud_type_predicted AS type,
+                SELECT a.fraud_type_predicted AS type,
                        COUNT(*) AS count
-                FROM alerts
-                WHERE fraud_type_predicted IS NOT NULL
-                GROUP BY fraud_type_predicted
+                FROM alerts a JOIN anomaly_scores s ON s.score_id=a.score_id
+                WHERE a.fraud_type_predicted IS NOT NULL AND s.model_version='mmadf-v2-lstm-2026'
+                GROUP BY a.fraud_type_predicted
                 ORDER BY count DESC
             """)
             if not df_t.empty:
@@ -759,7 +762,7 @@ def main_app():
             JOIN anomaly_scores s ON s.score_id=a.score_id
             JOIN declarations d ON d.dec_id=a.dec_id
             JOIN declarants dec ON dec.declarant_id=d.declarant_id
-            WHERE a.alert_level=2
+            WHERE a.alert_level=2 AND s.model_version='mmadf-v2-lstm-2026'
             ORDER BY a.triggered_at DESC LIMIT 10
         """)
         if not df_rec.empty:
