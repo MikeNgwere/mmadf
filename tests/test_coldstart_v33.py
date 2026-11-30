@@ -42,7 +42,7 @@ class TestGroupCalibration(unittest.TestCase):
         a=group_robust_threshold(scores,groups,.10,11,100)
         self.assertGreaterEqual(a["threshold"],.2)
         self.assertTrue(np.isfinite(a["threshold"]))
-        with self.assertRaisesRegex(ValueError,"non-finite"):
+        with self.assertRaisesRegex(ValueError,"[Nn]on-finite"):
             group_robust_threshold(np.full(100,np.nan),groups,.10,1,20)
 
     def test_independent_decl_split_and_end_to_end(self):
