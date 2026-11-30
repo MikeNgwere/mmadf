@@ -46,6 +46,16 @@ class TestV41Audit(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Unknown"):
             evaluate_warm_ablation(df,seed=42,epochs=1,modes=("invalid",))
 
+    def test_typeerror_reports_failing_stage(self):
+        from unittest.mock import patch
+        from src.v41_warm_audit import evaluate_warm_ablation
+        with patch("src.v41_warm_audit.train_integrated",
+                   side_effect=TypeError("unsupported data input")):
+            with self.assertRaisesRegex(RuntimeError,
+                                        "stage=train_integrated.*TypeError"):
+                evaluate_warm_ablation(synthetic_df(),seed=42,epochs=1,
+                                       modes=("as_stored",))
+
     def test_neutral_features_are_not_driven_by_current_risk_values(self):
         data=synthetic_df()
         # Two models with risk fields neutralized should have identical

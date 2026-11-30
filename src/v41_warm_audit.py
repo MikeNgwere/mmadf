@@ -73,14 +73,24 @@ def evaluate_warm_ablation(df,seed=42,epochs=8,modes=MODES):
     frame=df.sort_values(["submission_time","dec_id"]).reset_index(drop=True)
     warm_results=[]
     calibration_details=[]
-    risk_audit=audit_risk_availability(frame)
+    try:
+        risk_audit=audit_risk_availability(frame)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(
+            f"V4.1 stage=risk_feature_audit; error={type(exc).__name__}; "
+            f"detail={str(exc)[:200]}") from exc
     modes=tuple(modes)
     if not modes or len(set(modes))!=len(modes) or any(mode not in MODES for mode in modes):
         raise ValueError("Unknown or repeated V4.1 feature modes")
     observed_test=None
     for mode in modes:
-        scored,meta,test=train_integrated(frame,seed=seed,epochs=epochs,
-                                         risk_features_mode=mode)
+        try:
+            scored,meta,test=train_integrated(frame,seed=seed,epochs=epochs,
+                                             risk_features_mode=mode)
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError(
+                f"V4.1 stage=train_integrated mode={mode}; "
+                f"error={type(exc).__name__}; detail={str(exc)[:200]}") from exc
         if observed_test is not None and not np.array_equal(test,observed_test):
             raise AssertionError("Ablation test records differ between modes")
         observed_test=test
@@ -98,13 +108,30 @@ def evaluate_warm_ablation(df,seed=42,epochs=8,modes=MODES):
             "IF+LSTM warm":scored.score.to_numpy(dtype=float),
         }
         for arm,raw in arms.items():
-            if not np.isfinite(raw[np.r_[cal,warm_test]]).all():
+            try:
+                ref_idx=np.concatenate((cal,warm_test)).astype(int)
+                selected=np.asarray(raw[ref_idx],dtype=np.float64)
+            except (TypeError, ValueError, IndexError) as exc:
+                raise RuntimeError(
+                    f"V4.1 stage=warm_array_selection mode={mode} arm={arm}; "
+                    f"error={type(exc).__name__}; detail={str(exc)[:200]}") from exc
+            if not np.isfinite(selected).all():
                 raise ValueError("Non-finite warm component scores")
-            t1,t2=_thresholds(raw,cal)
+            try:
+                t1,t2=_thresholds(raw,cal)
+            except (TypeError, ValueError) as exc:
+                raise RuntimeError(
+                    f"V4.1 stage=thresholds mode={mode} arm={arm}; "
+                    f"error={type(exc).__name__}; detail={str(exc)[:200]}") from exc
             for tier,threshold in (("L1",t1),("L2",t2)):
-                entry=_regime_audit(
-                    raw[warm_test],truth,group_ids,raw[cal],
-                    threshold,tier,arm,mode)
+                try:
+                    entry=_regime_audit(
+                        raw[warm_test],truth,group_ids,raw[cal],
+                        threshold,tier,arm,mode)
+                except (TypeError, ValueError) as exc:
+                    raise RuntimeError(
+                        f"V4.1 stage=regime_audit mode={mode} arm={arm} tier={tier}; "
+                        f"error={type(exc).__name__}; detail={str(exc)[:200]}") from exc
                 entry["seed"]=int(seed)
                 entry["n_test_warm"]=len(warm_test)
                 warm_results.append(entry)
@@ -121,7 +148,12 @@ def evaluate_warm_ablation(df,seed=42,epochs=8,modes=MODES):
 
 
 def run_v41_study(modes=MODES):
-    df=load_source_records()
+    try:
+        df=load_source_records()
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(
+            f"V4.1 stage=load_source_records; error={type(exc).__name__}; "
+            f"detail={str(exc)[:200]}") from exc
     metrics,calibration,feature_audit=evaluate_warm_ablation(df,modes=modes)
     return dict(version=VERSION,feature_modes=tuple(modes),metrics=metrics,calibration=calibration,
         feature_audit=feature_audit,n=len(df),

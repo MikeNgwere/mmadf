@@ -2241,8 +2241,8 @@ def main_app():
                 except Exception as err:
                     st.session_state.pop("v41_audit",None)
                     st.error("V4.1 study failed; operational scoring is unchanged.")
-                    if isinstance(err,(ValueError,AssertionError)):
-                        st.caption(f"Diagnostic: {type(err).__name__}: {err}")
+                    if isinstance(err,(ValueError,AssertionError,RuntimeError,TypeError)):
+                        st.caption(f"Diagnostic: {type(err).__name__}: {str(err)[:320]}")
                     else:
                         st.caption(f"Diagnostic category: {type(err).__name__}")
                     st.info("If this error continues, share the diagnostic shown above. "
