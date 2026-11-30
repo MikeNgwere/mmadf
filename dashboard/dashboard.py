@@ -38,7 +38,6 @@ def load_experiment_results():
 
 from src.config import DB_CONFIG, FEATURES, ENSEMBLE_LEVEL1, ENSEMBLE_LEVEL2
 # Streamlit runs this file as a script; its folder is on sys.path.
-from research_validation import render_research_validation
 
 # ── Professional Academic Colour Palette ───────────────────
 # Clean, journal-appropriate — no bright or fancy colours
@@ -551,6 +550,14 @@ def login_page():
 def main_app():
     role  = st.session_state["role"]
     post  = st.session_state.get("border_post", "ZIMRA / UZ Research")
+    from src.live_scoring import MODEL_VERSION, SEQ_LEN
+    model_row = query("SELECT metadata FROM public.mmadf_model_artifacts WHERE model_version=%s", (MODEL_VERSION,))
+    live_v2 = not model_row.empty
+    meta = model_row.iloc[0]["metadata"] if live_v2 else {}
+    if isinstance(meta, str):
+        meta = json.loads(meta)
+    tau1 = float(meta.get("tau1", ENSEMBLE_LEVEL1))
+    tau2 = float(meta.get("tau2", ENSEMBLE_LEVEL2))
 
     # ── Model identity banner ─────────────────────────────
     st.markdown(
@@ -590,7 +597,6 @@ def main_app():
         "📊  Dashboard",
         "🚨  Alerts",
         "📈  Performance",
-        "🧪  Verified Research",
         "🔍  Score Explorer",
         "📝  Submit",
         "👥  Declarants",
@@ -624,20 +630,22 @@ def main_app():
         """, unsafe_allow_html=True)
 
         k1,k2,k3,k4,k5,k6 = st.columns(6)
+        if not live_v2:
+            st.warning("Existing V1 scores are not genuine LSTM outputs. Run MMADF V2 from Detection.")
         total  = query("SELECT COUNT(*) n FROM declarations").iloc[0,0]
-        scored = query("SELECT COUNT(*) n FROM anomaly_scores").iloc[0,0]
-        l1     = query("SELECT COUNT(*) n FROM alerts WHERE alert_level=1").iloc[0,0]
-        l2     = query("SELECT COUNT(*) n FROM alerts WHERE alert_level=2").iloc[0,0]
+        scored = query("SELECT COUNT(*) n FROM anomaly_scores WHERE model_version=%s", (MODEL_VERSION,)).iloc[0,0]
+        l1     = query("SELECT COUNT(*) n FROM alerts a JOIN anomaly_scores s ON s.score_id=a.score_id WHERE a.alert_level=1 AND s.model_version=%s", (MODEL_VERSION,)).iloc[0,0]
+        l2     = query("SELECT COUNT(*) n FROM alerts a JOIN anomaly_scores s ON s.score_id=a.score_id WHERE a.alert_level=2 AND s.model_version=%s", (MODEL_VERSION,)).iloc[0,0]
         flagged= query("SELECT COUNT(*) n FROM declarations WHERE status='flagged'").iloc[0,0]
-        avg_s  = query("SELECT ROUND(AVG(ensemble_score)::numeric,3) n FROM anomaly_scores").iloc[0,0]
+        avg_s  = query("SELECT ROUND(AVG(ensemble_score)::numeric,3) n FROM anomaly_scores WHERE model_version=%s", (MODEL_VERSION,)).iloc[0,0]
 
         k1.metric("Transactions",    f"{total:,}")
-        k2.metric("Scored",          f"{scored:,}")
+        k2.metric("V2 Scored",          f"{scored:,}")
         k3.metric("L1 Alerts",       l1)
         k4.metric("L2 Alerts",       l2,
-                  delta=f"threshold ≥{ENSEMBLE_LEVEL2}",
+                  delta=f"threshold ≥{tau2}",
                   delta_color="inverse")
-        k5.metric("Flagged",         flagged)
+        k5.metric("Flagged (all versions)",         flagged)
         k6.metric("Avg Score",       avg_s or "—")
 
         st.markdown("<br>", unsafe_allow_html=True)
@@ -651,6 +659,7 @@ def main_app():
                             THEN 'Fraud' ELSE 'Normal' END AS label
                 FROM anomaly_scores s
                 JOIN declarations d ON d.dec_id=s.dec_id
+                WHERE s.model_version='mmadf-v2-lstm-2026'
                 ORDER BY RANDOM() LIMIT 3000
             """)
             if not df_s.empty:
@@ -661,10 +670,10 @@ def main_app():
                     opacity=0.72,
                     labels={"ensemble_score":"Score","count":"Records"}
                 )
-                fig.add_vline(x=ENSEMBLE_LEVEL1,line_dash="dash",
+                fig.add_vline(x=tau1,line_dash="dash",
                               line_color=AMBER,line_width=2,
                               annotation_text="L1")
-                fig.add_vline(x=ENSEMBLE_LEVEL2,line_dash="solid",
+                fig.add_vline(x=tau2,line_dash="solid",
                               line_color=RED,line_width=2,
                               annotation_text="L2")
                 fig.update_layout(
@@ -680,11 +689,11 @@ def main_app():
         with c2:
             sh("Fraud Type Breakdown")
             df_t = query("""
-                SELECT fraud_type_predicted AS type,
+                SELECT a.fraud_type_predicted AS type,
                        COUNT(*) AS count
-                FROM alerts
-                WHERE fraud_type_predicted IS NOT NULL
-                GROUP BY fraud_type_predicted
+                FROM alerts a JOIN anomaly_scores s ON s.score_id=a.score_id
+                WHERE a.fraud_type_predicted IS NOT NULL AND s.model_version='mmadf-v2-lstm-2026'
+                GROUP BY a.fraud_type_predicted
                 ORDER BY count DESC
             """)
             if not df_t.empty:
@@ -753,7 +762,7 @@ def main_app():
             JOIN anomaly_scores s ON s.score_id=a.score_id
             JOIN declarations d ON d.dec_id=a.dec_id
             JOIN declarants dec ON dec.declarant_id=d.declarant_id
-            WHERE a.alert_level=2
+            WHERE a.alert_level=2 AND s.model_version='mmadf-v2-lstm-2026'
             ORDER BY a.triggered_at DESC LIMIT 10
         """)
         if not df_rec.empty:
@@ -854,406 +863,103 @@ def main_app():
     # ════════════════════════════════════════════════════════
     # PAGE: MODEL PERFORMANCE
     # ════════════════════════════════════════════════════════
-    elif "Verified Research" in page:
-        render_research_validation(query)
-
     elif "Performance" in page:
-        st.markdown("<h2>📈 Model Performance</h2>",
-                    unsafe_allow_html=True)
-
-        exp = load_experiment_results()
-        if exp is None:
-            st.error(
-                "Experiment results not found. "
-                "Run `python experiment/run_experiment.py` first."
-            )
+        st.markdown("<h2>📈 Model Performance</h2>", unsafe_allow_html=True)
+        st.caption("Operational MMADF V2 diagnostics calculated directly from "
+                   "the latest versioned scores in PostgreSQL, not stored experiment JSON.")
+        metadata = query("""
+            SELECT model_version, metadata, created_at
+            FROM public.mmadf_model_artifacts
+            ORDER BY created_at DESC LIMIT 1
+        """)
+        if metadata.empty:
+            st.info("No trained MMADF V2 artifact found. Open Detection and run a batch "
+                    "to train the model on past labelled data and calibrate alert levels.")
         else:
-            meta = exp["metadata"]
-            mmadf_l1 = exp["mmadf"]["level1"]
-            mmadf_l2 = exp["mmadf"]["level2"]
-            baselines = exp["baselines"]
-            cv        = exp["cross_validation"]
-            mcnemar   = exp["mcnemar"]
-            sens      = exp["sensitivity"]
-            ablation  = exp["ablation"]
-
-            st.caption(
-                f"Source: self-contained experiment · Python 3.10 · "
-                f"random_state={meta['random_state']} · "
-                f"n={meta['test_size']:,} test set · "
-                f"{meta['cv_folds']}-fold CV · "
-                f"run {meta['timestamp'][:10]}"
-            )
-
-            # Build comparison dataframe — real values
-            bl = baselines
-            mf1 = mmadf_l1["f1"]
-            df_r = pd.DataFrame({
-                "Algorithm": [
-                    "Rule-Based Baseline",
-                    "One-Class SVM",
-                    "Local Outlier Factor",
-                    "Isolation Forest Only",
-                    "Temporal (LSTM) Only",
-                    "Autoencoder (MLP)",
-                    "XGBoost †",
-                    "Random Forest †",
-                    "MMADF L1 ◄",
-                    "MMADF L2",
-                ],
-                "Type": [
-                    "Unsupervised","Unsupervised","Unsupervised",
-                    "Unsupervised","Unsupervised","Unsupervised",
-                    "Supervised †","Supervised †",
-                    "Unsupervised","Unsupervised",
-                ],
-                "F1": [
-                    bl["Rule-Based"]["f1"],
-                    bl["One-Class SVM"]["f1"],
-                    bl["LOF"]["f1"],
-                    bl["Isolation Forest"]["f1"],
-                    bl["Temporal (LSTM)"]["f1"],
-                    bl["Autoencoder"]["f1"],
-                    bl["XGBoost"]["f1"],
-                    bl["Random Forest"]["f1"],
-                    mmadf_l1["f1"],
-                    mmadf_l2["f1"],
-                ],
-                "Prec": [
-                    bl["Rule-Based"]["precision"],
-                    bl["One-Class SVM"]["precision"],
-                    bl["LOF"]["precision"],
-                    bl["Isolation Forest"]["precision"],
-                    bl["Temporal (LSTM)"]["precision"],
-                    bl["Autoencoder"]["precision"],
-                    bl["XGBoost"]["precision"],
-                    bl["Random Forest"]["precision"],
-                    mmadf_l1["precision"],
-                    mmadf_l2["precision"],
-                ],
-                "Rec": [
-                    bl["Rule-Based"]["recall"],
-                    bl["One-Class SVM"]["recall"],
-                    bl["LOF"]["recall"],
-                    bl["Isolation Forest"]["recall"],
-                    bl["Temporal (LSTM)"]["recall"],
-                    bl["Autoencoder"]["recall"],
-                    bl["XGBoost"]["recall"],
-                    bl["Random Forest"]["recall"],
-                    mmadf_l1["recall"],
-                    mmadf_l2["recall"],
-                ],
-                "FPR": [
-                    bl["Rule-Based"]["fpr"],
-                    bl["One-Class SVM"]["fpr"],
-                    bl["LOF"]["fpr"],
-                    bl["Isolation Forest"]["fpr"],
-                    bl["Temporal (LSTM)"]["fpr"],
-                    bl["Autoencoder"]["fpr"],
-                    bl["XGBoost"]["fpr"],
-                    bl["Random Forest"]["fpr"],
-                    mmadf_l1["fpr"],
-                    mmadf_l2["fpr"],
-                ],
-            })
-            # Delta vs MMADF L1
-            df_r["Δ F1 vs MMADF L1"] = df_r["F1"].apply(
-                lambda v: "—" if abs(v - mf1) < 0.001
-                else (f"+{(v-mf1)*100:.1f}%" if v > mf1
-                      else f"-{(mf1-v)*100:.1f}%")
-            )
-
-            colours = [
-                "#BDC3C7","#95A5A6","#7F8C8D",
-                "#6C8EBF","#5B8C6E",
-                "#5D6D7E",
-                "#A93226","#922B21",
-                NAVY, BLUE
-            ]
-
-            t1, t2, t3 = st.tabs([
-                "📊  Benchmark Chart",
-                "📋  Full Results Table",
-                "📉  Ablation & Sensitivity"
-            ])
-
-            with t1:
-                bc1, bc2 = st.columns(2)
-                with bc1:
-                    sh("F1-Score by Algorithm")
-                    unsup_df = df_r[~df_r["Type"].str.contains("†")]
-                    sup_df   = df_r[df_r["Type"].str.contains("†")]
-                    fig = go.Figure()
-                    for i, row in df_r.iterrows():
-                        is_mmadf = "MMADF" in row["Algorithm"]
-                        is_sup   = "†" in row["Algorithm"]
-                        col = NAVY if is_mmadf else (RED if is_sup else BLUE)
-                        fig.add_trace(go.Bar(
-                            name=row["Algorithm"].replace(" ◄",""),
-                            x=[row["Algorithm"].replace(" ◄","").replace(" †","†")],
-                            y=[row["F1"]],
-                            marker_color=col,
-                            text=[f"{row['F1']:.3f}"],
-                            textposition="outside",
-                            textfont=dict(size=9),
-                            showlegend=False,
-                        ))
-                    fig.update_layout(
-                        barmode="group", height=400,
-                        yaxis=dict(range=[0, 1.08], title="F1-Score"),
-                        xaxis=dict(tickangle=-35,
-                                   tickfont=dict(size=8,color=TEXT)),
-                        margin=dict(t=10, b=140, l=20, r=20),
-                        plot_bgcolor=WHITE, paper_bgcolor=WHITE,
-                        font=dict(color=TEXT, size=10)
-                    )
-                    st.plotly_chart(fig, use_container_width=True)
-                    st.caption(
-                        f"Navy = MMADF  ·  Red = Supervised (upper-bound †)  ·  "
-                        f"Blue = unsupervised baselines  ·  "
-                        f"Supervised XGBoost/RF achieve F1>0.97 with ground-truth labels."
-                    )
-
-                with bc2:
-                    sh("False Positive Rate Comparison")
-                    unsup_only = df_r[~df_r["Type"].str.contains("†")]
-                    fig_fpr = go.Figure()
-                    fpr_colours = [
-                        NAVY if "MMADF" in a else DGREY
-                        for a in unsup_only["Algorithm"]
-                    ]
-                    fig_fpr.add_trace(go.Bar(
-                        x=unsup_only["Algorithm"],
-                        y=unsup_only["FPR"],
-                        marker_color=fpr_colours,
-                        text=[f"{v:.1%}" for v in unsup_only["FPR"]],
-                        textposition="outside",
-                        textfont=dict(size=10)
-                    ))
-                    fig_fpr.update_layout(
-                        height=400,
-                        yaxis_title="False Positive Rate",
-                        yaxis=dict(range=[0, 1.15]),
-                        xaxis=dict(tickangle=-35,
-                                   tickfont=dict(size=8, color=TEXT)),
-                        margin=dict(t=10, b=140, l=20, r=20),
-                        plot_bgcolor=WHITE, paper_bgcolor=WHITE,
-                        showlegend=False,
-                        font=dict(color=TEXT, size=11)
-                    )
-                    st.plotly_chart(fig_fpr, use_container_width=True)
-                    st.caption(
-                        "Rule-Based and standalone IF flag everything → FPR=1.0  ·  "
-                        "MMADF L2 achieves lowest FPR of all unsupervised methods."
-                    )
-
+            version = str(metadata.iloc[0]["model_version"])
+            config = metadata.iloc[0]["metadata"]
+            if isinstance(config, str):
+                config = json.loads(config)
+            sealed = config.get("sealed_holdout", {})
+            if sealed:
+                st.subheader("Original chronological holdout (not used for training or calibration)")
+                holdout_rows = []
+                for key in ["level1", "level2"]:
+                    if key in sealed:
+                        holdout_rows.append(dict(level=key, **sealed[key]))
+                if holdout_rows:
+                    st.dataframe(pd.DataFrame(holdout_rows),
+                                 use_container_width=True, hide_index=True)
+                paired = sealed.get("mcnemar_level2_vs_if", {})
+                if paired:
+                    st.caption("Exact paired McNemar p-value, IF vs hybrid Level 2: "
+                               + f"{paired['exact_p']:.6g}. "
+                               + "This sealed holdout was not used to select thresholds.")
                 st.divider()
-                km1, km2, km3, km4 = st.columns(4)
-                km1.metric("MMADF L1 F1",
-                           f"{mmadf_l1['f1']:.3f}",
-                           "Best unsupervised F1")
-                km2.metric("MMADF L2 FPR",
-                           f"{mmadf_l2['fpr']:.1%}",
-                           "Highest precision tier")
-                km3.metric("CV Mean F1",
-                           f"{cv['mean']['f1']:.3f}",
-                           f"±{cv['std']['f1']:.3f} std")
-                km4.metric("McNemar sig.",
-                           "6 of 8",
-                           "p<0.05 vs unsupervised")
-
-                st.info(
-                    "**Honest Interpretation:** MMADF is the best-performing "
-                    "*unsupervised* method (F1=0.245 at L1), significantly "
-                    "outperforming standalone Rule-Based, IF and Temporal baselines. "
-                    "Supervised XGBoost/RF achieve F1>0.97 but require ground-truth "
-                    "fraud labels unavailable at deployment. "
-                    "MMADF's value is label-free detection with a controlled FPR."
-                )
-
-            with t2:
-                sh("Full Benchmark — All Models (Experiment Table)")
-                st.dataframe(
-                    df_r.style
-                    .highlight_max(subset=["F1","Prec","Rec"], color="#D5E8D4")
-                    .highlight_min(subset=["FPR"], color="#D5E8D4")
-                    .format({"F1":"{:.3f}","Prec":"{:.3f}",
-                             "Rec":"{:.3f}","FPR":"{:.3f}"}),
-                    use_container_width=True,
-                    hide_index=True,
-                    height=420
-                )
-                st.caption(
-                    "† Supervised methods require confirmed fraud labels — "
-                    "included as upper-bound reference only. "
-                    "Green = best value in column."
-                )
-
-                st.divider()
-                sh("McNemar Statistical Significance Tests — MMADF L1 vs Baselines")
-                mc_rows = []
-                for name, vals in mcnemar.items():
-                    p = vals["p"]
-                    p_str = f"<0.001" if p < 0.001 else (
-                            f"<0.01" if p < 0.01 else (
-                            f"<0.05" if p < 0.05 else f"={p:.4f}"))
-                    decision = "Reject H₀ ✓" if p < 0.05 else "Fail to reject"
-                    # F1 of the baseline
-                    bl_key = {
-                        "Rule-Based":"Rule-Based",
-                        "One-Class SVM":"One-Class SVM",
-                        "LOF":"LOF",
-                        "Isolation Forest":"Isolation Forest",
-                        "Autoencoder":"Autoencoder",
-                        "Temporal (LSTM)":"Temporal (LSTM)",
-                        "XGBoost":"XGBoost",
-                        "Random Forest":"Random Forest",
-                    }.get(name, name)
-                    bl_f1 = bl.get(bl_key, {}).get("f1", None)
-                    delta = (
-                        f"+{(mf1-bl_f1)*100:.1f}%"
-                        if bl_f1 is not None else "—"
-                    )
-                    mc_rows.append({
-                        "Comparison": f"vs {name}",
-                        "b (MMADF✓, other✗)": vals["b"],
-                        "c (MMADF✗, other✓)": vals["c"],
-                        "χ²": f"{vals['chi2']:.3f}",
-                        "p-value": p_str,
-                        "F1 Δ": delta,
-                        "Decision": decision,
-                    })
-                mc_df = pd.DataFrame(mc_rows)
-                st.dataframe(mc_df, use_container_width=True, hide_index=True)
-                st.caption(
-                    "McNemar test with continuity correction · 1 d.f. · "
-                    "MMADF not significantly different from XGBoost/RF (p=0.646) — "
-                    "consistent with comparable pattern detection capability."
-                )
-
-                st.divider()
-                sh(f"5-Fold Cross-Validation — MMADF Ensemble (n={meta['train_size']:,} training)")
-                folds = cv["folds"]
-                cv_df = pd.DataFrame({
-                    "Metric": ["Precision","Recall","F1-Score","FPR"],
-                    **{
-                        f"Fold {i+1}": [
-                            f"{folds[i]['precision']:.3f}",
-                            f"{folds[i]['recall']:.3f}",
-                            f"{folds[i]['f1']:.3f}",
-                            f"{folds[i]['fpr']:.3f}",
-                        ]
-                        for i in range(len(folds))
-                    },
-                    "Mean": [
-                        f"{cv['mean']['precision']:.3f}",
-                        f"{cv['mean']['recall']:.3f}",
-                        f"{cv['mean']['f1']:.3f}",
-                        f"{cv['mean']['fpr']:.3f}",
-                    ],
-                    "Std Dev": [
-                        f"±{cv['std']['precision']:.3f}",
-                        f"±{cv['std']['recall']:.3f}",
-                        f"±{cv['std']['f1']:.3f}",
-                        f"±{cv['std']['fpr']:.3f}",
-                    ],
-                })
-                st.dataframe(cv_df, use_container_width=True, hide_index=True)
-
-            with t3:
-                abl_col, sens_col = st.columns(2)
-
-                with abl_col:
-                    sh("Ablation Study — Component Contributions")
-                    abl_df = pd.DataFrame({
-                        "Configuration": [
-                            "IF Only","LSTM Only","Ensemble (IF+LSTM)"
-                        ],
-                        "F1": [
-                            ablation["IF_only"]["f1"],
-                            ablation["LSTM_only"]["f1"],
-                            ablation["Ensemble"]["f1"],
-                        ],
-                        "Precision": [
-                            ablation["IF_only"]["precision"],
-                            ablation["LSTM_only"]["precision"],
-                            ablation["Ensemble"]["precision"],
-                        ],
-                        "Recall": [
-                            ablation["IF_only"]["recall"],
-                            ablation["LSTM_only"]["recall"],
-                            ablation["Ensemble"]["recall"],
-                        ],
-                        "FPR": [
-                            ablation["IF_only"]["fpr"],
-                            ablation["LSTM_only"]["fpr"],
-                            ablation["Ensemble"]["fpr"],
-                        ],
-                    })
-                    fig_abl = px.bar(
-                        abl_df, x="Configuration",
-                        y=["F1","Precision","Recall"],
-                        barmode="group",
-                        color_discrete_map={
-                            "F1": NAVY, "Precision": BLUE, "Recall": TEAL
-                        },
-                        text_auto=".3f"
-                    )
-                    fig_abl.update_layout(
-                        height=320,
-                        yaxis=dict(range=[0, 0.5], title="Score"),
-                        margin=dict(t=10, b=40, l=20, r=20),
-                        plot_bgcolor=WHITE, paper_bgcolor=WHITE,
-                        legend=dict(orientation="h", y=1.1),
-                        font=dict(color=TEXT, size=11)
-                    )
-                    st.plotly_chart(fig_abl, use_container_width=True)
-                    st.dataframe(abl_df.style.format(
-                        {"F1":"{:.3f}","Precision":"{:.3f}",
-                         "Recall":"{:.3f}","FPR":"{:.3f}"}),
-                        use_container_width=True, hide_index=True)
-                    st.caption(
-                        "Ensemble gains +1.1pp F1 over either component alone "
-                        "while reducing FPR — validating the dual-model design."
-                    )
-
-                with sens_col:
-                    sh("Sensitivity Analysis — Fraud Prevalence")
-                    sens_df = pd.DataFrame({
-                        "Fraud Rate": list(sens.keys()),
-                        "F1":  [sens[k]["f1"]  for k in sens],
-                        "FPR": [sens[k]["fpr"] for k in sens],
-                        "Precision": [sens[k]["precision"] for k in sens],
-                        "Recall":    [sens[k]["recall"]    for k in sens],
-                    })
-                    fig_s = px.line(
-                        sens_df, x="Fraud Rate",
-                        y=["F1","FPR"],
-                        markers=True,
-                        color_discrete_map={"F1": NAVY, "FPR": RED}
-                    )
-                    fig_s.update_layout(
-                        height=320,
-                        margin=dict(t=10, b=40, l=20, r=20),
-                        plot_bgcolor=WHITE, paper_bgcolor=WHITE,
-                        legend=dict(orientation="h", y=1.1),
-                        font=dict(color=TEXT, size=11)
-                    )
-                    st.plotly_chart(fig_s, use_container_width=True)
-                    st.dataframe(sens_df.style.format({
-                        "F1":"{:.3f}","FPR":"{:.3f}",
-                        "Precision":"{:.3f}","Recall":"{:.3f}"
-                    }), use_container_width=True, hide_index=True)
-                    st.caption(
-                        f"F1 improves from {sens['2%']['f1']:.3f} at 2% prevalence "
-                        f"to {sens['16%']['f1']:.3f} at 16% — MMADF is most effective "
-                        f"where fraud is more common, as expected for unsupervised methods."
-                    )
+            df_oper = query("""
+                SELECT s.dec_id,s.if_score,s.lstm_score,s.ensemble_score,
+                       d.is_fraud_confirmed
+                FROM anomaly_scores s JOIN declarations d ON d.dec_id=s.dec_id
+                WHERE s.model_version=%s AND d.is_fraud_confirmed IS NOT NULL
+            """, (version,))
+            st.caption("Model: " + version + " · "
+                       + str(len(df_oper)) + " labelled scored records. "
+                       "This is a live operational diagnostic, not an independent "
+                       "out-of-sample benchmark. Some records may have trained the model.")
+            if df_oper.empty:
+                st.warning("No versioned labelled predictions yet. Run a batch first.")
+            else:
+                yy = df_oper["is_fraud_confirmed"].astype(bool).to_numpy()
+                scores = pd.to_numeric(df_oper["ensemble_score"]).to_numpy()
+                from scipy.stats import binomtest
+                def diagnostic(label,pred):
+                    tp = int((pred & yy).sum())
+                    fp = int((pred & ~yy).sum())
+                    tn = int((~pred & ~yy).sum())
+                    fn = int((~pred & yy).sum())
+                    return dict(level=label,TP=tp,FP=fp,TN=tn,FN=fn,
+                                Precision=tp/max(tp+fp,1),
+                                Recall=tp/max(tp+fn,1),
+                                F1=2*tp/max(2*tp+fp+fn,1),
+                                FPR=fp/max(fp+tn,1))
+                rows = []
+                for label,tau in [("Level 1",float(config["tau1"])),
+                                  ("Level 2",float(config["tau2"]))]:
+                    pred = scores > tau
+                    rows.append(diagnostic(label,pred))
+                results = pd.DataFrame(rows)
+                m1,m2,m3,m4 = st.columns(4)
+                m1.metric("Labelled V2 records",f"{len(df_oper):,}")
+                m2.metric("Level 1 F1",f"{rows[0]['F1']:.4f}")
+                m3.metric("Level 2 FPR",f"{rows[1]['FPR']:.2%}")
+                m4.metric("L1 / L2 alerts",f"{int((scores>float(config['tau1'])).sum())} / "
+                          f"{int((scores>float(config['tau2'])).sum())}")
+                st.dataframe(results,hide_index=True,use_container_width=True)
+                fig = px.bar(results,x="level",y=["Precision","Recall","F1","FPR"],
+                             barmode="group",title="Live classification diagnostics")
+                st.plotly_chart(fig,use_container_width=True)
+                st.caption("False-positive rate = FP/(FP+TN). The alert tiers are "
+                           "nested: Level 2 is a subset of Level 1.")
+                if "if_tau2" in config:
+                    pred_v2=scores>float(config["tau2"])
+                    pred_if=pd.to_numeric(df_oper["if_score"]).to_numpy()>float(config["if_tau2"])
+                    correct_v2=(pred_v2==yy)
+                    correct_if=(pred_if==yy)
+                    b=int((correct_v2 & ~correct_if).sum())
+                    c=int((correct_if & ~correct_v2).sum())
+                    p=float(binomtest(min(b,c),b+c,.5).pvalue) if b+c else 1.
+                    sh("Paired Model Comparison — Diagnostic Only")
+                    st.write(f"Exact McNemar p-value (MMADF vs IF, Level 2): **{p:.6g}** "
+                             f"· discordant outcomes b={b}, c={c}")
+                    st.caption("Exploratory in-sample significance only. No assertion of "
+                               "independent statistical significance or superiority. "
+                               "Use rolling held-out folds for publication evidence.")
 
     # ════════════════════════════════════════════════════════
     # PAGE: SCORE EXPLORER
     # ════════════════════════════════════════════════════════
     elif "Score Explorer" in page:
+        st.caption("Versioned V2 scores only. Legacy anomaly scores are not comparable with V2 scores.")
         st.markdown("<h2>🔍 Score Explorer</h2>",
                     unsafe_allow_html=True)
         f1,f2,f3,f4 = st.columns(4)
@@ -1278,7 +984,7 @@ def main_app():
                    ROUND(COALESCE(s.lstm_score,0)::numeric,4)
                        AS temporal
             FROM declarations d
-            JOIN anomaly_scores s ON s.dec_id=d.dec_id
+            JOIN anomaly_scores s ON s.dec_id=d.dec_id AND s.model_version='mmadf-v2-lstm-2026'
             JOIN declarants dec
                 ON dec.declarant_id=d.declarant_id
             WHERE s.ensemble_score BETWEEN {min_s} AND {max_s} {sw}
@@ -1317,17 +1023,17 @@ def main_app():
                         }
                     )
                     fig_sc.add_hline(
-                        y=ENSEMBLE_LEVEL1,line_dash="dash",
+                        y=tau1,line_dash="dash",
                         line_color=AMBER,
                         annotation_text="L1"
                     )
                     fig_sc.add_hline(
-                        y=ENSEMBLE_LEVEL2,line_dash="solid",
+                        y=tau2,line_dash="solid",
                         line_color=RED,
                         annotation_text="L2"
                     )
                     fig_sc.add_vline(
-                        x=ENSEMBLE_LEVEL1,line_dash="dash",
+                        x=tau1,line_dash="dash",
                         line_color=AMBER
                     )
                     fig_sc.update_layout(
@@ -1351,12 +1057,12 @@ def main_app():
                                 "count":"Records"}
                     )
                     fig_h.add_vline(
-                        x=ENSEMBLE_LEVEL1,line_dash="dash",
+                        x=tau1,line_dash="dash",
                         line_color=AMBER,
                         annotation_text="L1"
                     )
                     fig_h.add_vline(
-                        x=ENSEMBLE_LEVEL2,line_dash="solid",
+                        x=tau2,line_dash="solid",
                         line_color=RED,
                         annotation_text="L2"
                     )
@@ -1453,7 +1159,7 @@ def main_app():
                     fig_shap.add_vline(x=0, line_width=1, line_color=TEXT)
                     fig_shap.update_layout(
                         height=360,
-                        xaxis_title="SHAP Value (contribution to anomaly score)",
+                        xaxis_title="Feature magnitude (not SHAP attribution)",
                         yaxis_title="",
                         plot_bgcolor=WHITE,
                         paper_bgcolor=WHITE,
@@ -1477,7 +1183,7 @@ def main_app():
         # ── C5: Entity Transaction History ───────────────────
         st.divider()
         with st.expander("🕐  Entity Transaction History  —  LSTM Sliding Window", expanded=True):
-            sh("C5 — Per-Entity Temporal Transaction Sequence (15-Transaction LSTM Window)")
+            sh("C5 — Per-Entity Temporal Transaction Sequence (5-Transaction LSTM Window)")
             # Entity selector
             df_ents = query(
                 "SELECT declarant_id, full_name FROM declarants ORDER BY full_name LIMIT 300"
@@ -1497,7 +1203,7 @@ def main_app():
                            ROUND(s.ensemble_score::numeric,4)             AS ensemble,
                            COALESCE(d.is_fraud_confirmed,FALSE)           AS fraud
                     FROM declarations d
-                    JOIN anomaly_scores s ON s.dec_id=d.dec_id
+                    JOIN anomaly_scores s ON s.dec_id=d.dec_id AND s.model_version='mmadf-v2-lstm-2026'
                     WHERE d.declarant_id={sel_id}
                     ORDER BY d.submission_time DESC
                     LIMIT 20
@@ -1508,7 +1214,7 @@ def main_app():
                     df_hist["txn"] = [f"T{i+1}" for i in range(len(df_hist))]
 
                     # highlight the last 15 (LSTM window)
-                    window_size = 15
+                    window_size = SEQ_LEN
                     window_start = max(0, len(df_hist) - window_size)
                     df_window    = df_hist.iloc[window_start:].copy()
 
@@ -1534,12 +1240,12 @@ def main_app():
                             line=dict(color=TEAL, width=1.8, dash="dot"),
                             marker=dict(size=6, color=TEAL)
                         ))
-                        fig_hist.add_hline(y=ENSEMBLE_LEVEL1, line_dash="dash",
+                        fig_hist.add_hline(y=tau1, line_dash="dash",
                                            line_color=AMBER, annotation_text="L1 Review")
-                        fig_hist.add_hline(y=ENSEMBLE_LEVEL2, line_dash="solid",
+                        fig_hist.add_hline(y=tau2, line_dash="solid",
                                            line_color=RED,   annotation_text="L2 Enforce")
                         fig_hist.update_layout(
-                            title=f"15-Transaction LSTM Window — {sel_ent}",
+                            title=f"5-Transaction LSTM Window — {sel_ent}",
                             xaxis_title="Transaction (chronological)",
                             yaxis_title="Score",
                             height=360,
@@ -1563,7 +1269,7 @@ def main_app():
                                         line=dict(width=1, color="white")),
                             name="Transactions"
                         ))
-                        fig_if.add_hline(y=ENSEMBLE_LEVEL1, line_dash="dash",
+                        fig_if.add_hline(y=tau1, line_dash="dash",
                                          line_color=AMBER)
                         fig_if.update_layout(
                             title="IF Score vs LSTM Score (Window)",
@@ -1585,7 +1291,7 @@ def main_app():
 
                     st.caption(
                         f"Showing last {len(df_window)} transactions for {sel_ent} "
-                        f"(LSTM sliding window = 15 txn). "
+                        f"(LSTM sliding window = 5 txn). "
                         f"Red markers = confirmed fraud. Dashed = L1 threshold, Solid = L2 threshold."
                     )
                 else:
@@ -1606,11 +1312,11 @@ def main_app():
                     (s.feature_vector->>'freq_30d')::float               AS freq_30d,
                     (s.feature_vector->>'freq_7d')::float                AS freq_7d,
                     (s.feature_vector->>'days_since_last')::float        AS days_since_last,
-                    CASE WHEN s.ensemble_score >= {ENSEMBLE_LEVEL2} THEN 'Anomalous (L2)'
-                         WHEN s.ensemble_score >= {ENSEMBLE_LEVEL1} THEN 'Anomalous (L1)'
+                    CASE WHEN s.ensemble_score >= {tau2} THEN 'Anomalous (L2)'
+                         WHEN s.ensemble_score >= {tau1} THEN 'Anomalous (L1)'
                          ELSE 'Normal' END AS status
                 FROM anomaly_scores s
-                WHERE s.feature_vector IS NOT NULL
+                WHERE s.feature_vector IS NOT NULL AND s.model_version='mmadf-v2-lstm-2026'
                 LIMIT 2000
             """)
 
@@ -2111,71 +1817,44 @@ def main_app():
                 """, (entity_id,hs_code,declared_value,weight,
                       origin,sub_dt,border,"pending"))
                 dec_id = result[0]
-                execute(
-                    "REFRESH MATERIALIZED VIEW value_baselines")
-
-                with st.spinner("Scoring through MMADF pipeline..."):
-                    from src.isolation_forest import load as load_if, score_batch
-                    from src.lstm_model import load as load_lstm, score_declarant
-                    from src.ensemble import compute_ensemble, classify_fraud_type, compute_shap
-                    from src.feature_extractor import extract_features
-
-                    df_feat = extract_features(limit=1, unscored_only=False)
-                    df_new  = df_feat[df_feat["dec_id"]==dec_id]
-                    if df_new.empty:
-                        df_new = extract_features(limit=1)
-
-                    if_model, if_scaler = load_if()
-                    df_scored = score_batch(df_new, if_model, if_scaler)
-                    if_score  = float(df_scored["if_score"].iloc[0] if not df_scored.empty else 0.5)
-
-                    lstm_model, lstm_thresh = load_lstm()
-                    lstm_score, _ = score_declarant(entity_id, lstm_model, lstm_thresh)
-
-                    ens = compute_ensemble(if_score, lstm_score)
-                    feat_vec = {f: float(df_new[f].iloc[0]) if f in df_new.columns else 0.0 for f in FEATURES}
-                    fraud_type = classify_fraud_type(feat_vec)
-                    shap_vals  = compute_shap(feat_vec, if_model, if_scaler) if ens >= ENSEMBLE_LEVEL2 else None
-
-                    score_row = execute_return("""
-                        INSERT INTO anomaly_scores
-                            (dec_id, if_score, lstm_score, ensemble_score, feature_vector)
-                        VALUES (%s,%s,%s,%s,%s)
-                        ON CONFLICT (dec_id) DO UPDATE
-                            SET ensemble_score=EXCLUDED.ensemble_score
-                        RETURNING score_id
-                    """, (dec_id, if_score, lstm_score, ens, psycopg2.extras.Json(feat_vec)))
-                    score_id = score_row[0] if score_row else None
-
-                    if ens >= ENSEMBLE_LEVEL1 and score_id:
-                        level = 2 if ens >= ENSEMBLE_LEVEL2 else 1
-                        execute("""
-                            INSERT INTO alerts
-                                (dec_id, score_id, alert_level,
-                                 fraud_type_predicted, feature_contribution)
-                            VALUES (%s,%s,%s,%s,%s)
-                            ON CONFLICT DO NOTHING
-                        """, (dec_id, score_id, level, fraud_type,
-                              psycopg2.extras.Json(shap_vals) if shap_vals else None))
-                        if level == 2:
-                            execute("UPDATE declarations SET status='flagged' WHERE dec_id=%s", (dec_id,))
+                with st.spinner("Applying the MMADF V2 IF–LSTM model..."):
+                    from src.live_scoring import run_detection_cycle
+                    report = run_detection_cycle(dec_ids=[dec_id], verbose=False)
+                    if not report["details"]:
+                        raise RuntimeError("Transaction was not scored")
+                    result_score = report["details"][0]
+                    if_score = float(result_score["if_score"])
+                    lstm_score = result_score["lstm_score"]
+                    ens = float(result_score["ensemble_score"])
+                    tier = int(result_score["alert_level"])
+                    tau1 = float(report["tau1"])
+                    tau2 = float(report["tau2"])
+                    feat_rows = query(
+                        "SELECT feature_vector FROM anomaly_scores WHERE dec_id=%s",
+                        (dec_id,)
+                    )
+                    feat_vec = (feat_rows.iloc[0]["feature_vector"]
+                                if not feat_rows.empty else {})
+                    if isinstance(feat_vec,str):
+                        feat_vec=json.loads(feat_vec)
+                    fraud_type="model anomaly"
 
                 st.divider()
                 sh(f"Transaction #{dec_id} — Detection Result")
                 rc1, rc2, rc3, rc4 = st.columns(4)
                 rc1.metric("Transaction ID", f"#{dec_id}")
                 rc2.metric("IF Score",       f"{if_score:.4f}")
-                rc3.metric("Temporal Score", f"{lstm_score:.4f}" if lstm_score else "N/A")
+                rc3.metric("Temporal Score", f"{lstm_score:.4f}" if lstm_score is not None else "N/A")
                 rc4.metric("Ensemble Score", f"{ens:.4f}")
 
-                if ens >= ENSEMBLE_LEVEL2:
+                if tier == 2:
                     st.markdown(
                         f"<div class='alert-l2'><h4 style='color:{RED};margin:0;'>"
                         f"🚨 Level 2 Alert — Enforcement Escalation</h4>"
-                        f"Score: <b>{ens:.4f}</b> (threshold ≥{ENSEMBLE_LEVEL2}) | "
+                        f"Score: <b>{ens:.4f}</b> (threshold ≥{tau2}) | "
                         f"Fraud Type: <b>{fraud_type.replace('_',' ').title()}</b></div>",
                         unsafe_allow_html=True)
-                elif ens >= ENSEMBLE_LEVEL1:
+                elif tier == 1:
                     st.markdown(
                         f"<div class='alert-l1'><h4 style='color:{AMBER};margin:0;'>"
                         f"⚠️ Level 1 Alert — Review Required</h4>"
@@ -2185,7 +1864,7 @@ def main_app():
                     st.markdown(
                         f"<div class='alert-clear'><h4 style='color:{GREEN};margin:0;'>"
                         f"✅ Clear — No Anomaly Detected</h4>"
-                        f"Score: <b>{ens:.4f}</b> (below threshold {ENSEMBLE_LEVEL1})</div>",
+                        f"Score: <b>{ens:.4f}</b> (below threshold {tau1})</div>",
                         unsafe_allow_html=True)
 
                 with st.expander("Feature Vector Details"):
@@ -2281,10 +1960,10 @@ def main_app():
         with c1:
             sh("Run Detection Batch")
             batch = st.slider("Batch Size", 100, 10000, 500, 100)
-            if st.button("▶  Run Detection Cycle", type="primary", use_container_width=True):
+            if st.button("▶  Run MMADF V2 Detection Cycle", type="primary", use_container_width=True):
                 with st.spinner("Running MMADF pipeline..."):
                     try:
-                        from src.ensemble import run_detection_cycle
+                        from src.live_scoring import run_detection_cycle
                         stats = run_detection_cycle(batch_size=batch, verbose=False)
                         st.success("Detection cycle complete.")
                         s1, s2, s3 = st.columns(3)
