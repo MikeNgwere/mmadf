@@ -78,7 +78,7 @@ class TestV3Training(unittest.TestCase):
         self.assertEqual(scored["scoring_regime"].iloc[0],"IF-only")
         self.assertTrue((scored["scoring_regime"]=="IF+LSTM").any())
         self.assertTrue((scored["applied_tau2"]>=scored["applied_tau1"]).all())
-        self.assertTrue(fake_conn.cursor.return_value.__enter__.return_value.execute.called)
+        self.assertTrue(fake_conn.__enter__.return_value.cursor.return_value.__enter__.return_value.execute.called)
 
 
 if __name__=="__main__":
