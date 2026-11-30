@@ -37,7 +37,8 @@ def load_experiment_results():
         return None
 
 from src.config import DB_CONFIG, FEATURES, ENSEMBLE_LEVEL1, ENSEMBLE_LEVEL2
-from dashboard.research_validation import render_research_validation
+# Streamlit runs this file as a script; its folder is on sys.path.
+from research_validation import render_research_validation
 
 # ── Professional Academic Colour Palette ───────────────────
 # Clean, journal-appropriate — no bright or fancy colours
