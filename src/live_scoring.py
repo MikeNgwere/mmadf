@@ -210,6 +210,29 @@ def fit_artifacts(df, f, windows):
     tau2 = float(np.quantile(scores[cal_normal], .95, method="higher"))
     if not tau2 >= tau1:
         raise ValueError("Incorrect calibrated threshold ordering")
+    # One sealed chronological holdout from the SAME operational model build.
+    # Never optimise weights or thresholds using this final 20% partition.
+    evaluation = np.arange(cal_end,n)
+    evaluation = evaluation[labels.iloc[evaluation].notna().to_numpy()]
+    yy = labels.iloc[evaluation].astype(bool).to_numpy()
+    heldout = {}
+    for name, cutoff in (("level1",tau1),("level2",tau2)):
+        pred = scores[evaluation] > cutoff
+        tp=int((pred & yy).sum()); fp=int((pred & ~yy).sum())
+        tn=int((~pred & ~yy).sum()); fn=int((~pred & yy).sum())
+        heldout[name] = dict(n=int(len(yy)),tp=tp,fp=fp,tn=tn,fn=fn,
+            precision=tp/max(tp+fp,1),recall=tp/max(tp+fn,1),
+            f1=2*tp/max(2*tp+fp+fn,1),fpr=fp/max(fp+tn,1))
+    from scipy.stats import binomtest
+    if_only=normalized_if[evaluation]>if_tau2
+    hybrid=scores[evaluation]>tau2
+    b=int(((hybrid==yy) & (if_only!=yy)).sum())
+    c=int(((if_only==yy) & (hybrid!=yy)).sum())
+    heldout["mcnemar_level2_vs_if"] = dict(b=b,c=c,
+        exact_p=float(binomtest(min(b,c),b+c,.5).pvalue) if b+c else 1.,
+        scope="paired_correctness_sealed_holdout",
+        note="No Holm adjustment; single pre-specified comparison")
+
     # Independent IF-only cutoffs support paired live diagnostic comparisons.
     if_tau1 = float(np.quantile(normalized_if[cal_normal], .90, method="higher"))
     if_tau2 = float(np.quantile(normalized_if[cal_normal], .95, method="higher"))
@@ -240,7 +263,8 @@ def fit_artifacts(df, f, windows):
                 "if_weight":weight,"training_normal":len(train_normal),
                 "calibration_normal":len(cal_normal),"sequence_length":SEQ_LEN,
                 "score_type":"continuous_unbounded","label":"MMADF V2 LSTM",
-                "training_end_dec_id":int(df.iloc[cut-1]["dec_id"])
+                "training_end_dec_id":int(df.iloc[cut-1]["dec_id"]),
+                "sealed_holdout":heldout
             })))
             inserted = cur.fetchone()
             if not inserted:
