@@ -1369,6 +1369,208 @@ def main_app():
             st.dataframe(df_ex, use_container_width=True,
                          height=360, hide_index=True)
 
+        # ── C5: Entity Transaction History ───────────────────
+        st.divider()
+        with st.expander("🕐  Entity Transaction History  —  LSTM Sliding Window", expanded=True):
+            sh("C5 — Per-Entity Temporal Transaction Sequence (15-Transaction LSTM Window)")
+            # Entity selector
+            df_ents = query(
+                "SELECT declarant_id, full_name FROM declarants ORDER BY full_name LIMIT 300"
+            )
+            if df_ents is not None and not df_ents.empty:
+                ent_options = df_ents["full_name"].tolist()
+                sel_ent = st.selectbox("Select Entity / Declarant", ent_options, key="hist_entity")
+                sel_id  = int(df_ents.loc[df_ents["full_name"]==sel_ent, "declarant_id"].iloc[0])
+
+                df_hist = query(f"""
+                    SELECT d.dec_id,
+                           TO_CHAR(d.submission_time,'YYYY-MM-DD HH24:MI') AS submitted,
+                           d.declared_value_usd AS value_usd,
+                           d.hs_code,
+                           ROUND(s.if_score::numeric,4)                   AS if_score,
+                           ROUND(COALESCE(s.lstm_score,0)::numeric,4)     AS lstm_score,
+                           ROUND(s.ensemble_score::numeric,4)             AS ensemble,
+                           COALESCE(d.is_fraud_confirmed,FALSE)           AS fraud
+                    FROM declarations d
+                    JOIN anomaly_scores s ON s.dec_id=d.dec_id
+                    WHERE d.declarant_id={sel_id}
+                    ORDER BY d.submission_time DESC
+                    LIMIT 20
+                """)
+
+                if df_hist is not None and not df_hist.empty:
+                    df_hist = df_hist.iloc[::-1].reset_index(drop=True)  # chronological
+                    df_hist["txn"] = [f"T{i+1}" for i in range(len(df_hist))]
+
+                    # highlight the last 15 (LSTM window)
+                    window_size = 15
+                    window_start = max(0, len(df_hist) - window_size)
+                    df_window    = df_hist.iloc[window_start:].copy()
+
+                    h1c, h2c = st.columns(2)
+                    with h1c:
+                        # Ensemble score timeline
+                        fig_hist = go.Figure()
+                        fig_hist.add_trace(go.Scatter(
+                            x=df_window["txn"], y=df_window["ensemble"],
+                            mode="lines+markers",
+                            name="Ensemble Score",
+                            line=dict(color=NAVY, width=2.5),
+                            marker=dict(
+                                size=10,
+                                color=[RED if f else BLUE for f in df_window["fraud"]],
+                                symbol=["diamond" if f else "circle" for f in df_window["fraud"]]
+                            )
+                        ))
+                        fig_hist.add_trace(go.Scatter(
+                            x=df_window["txn"], y=df_window["lstm_score"],
+                            mode="lines+markers",
+                            name="LSTM Recon. Error",
+                            line=dict(color=TEAL, width=1.8, dash="dot"),
+                            marker=dict(size=6, color=TEAL)
+                        ))
+                        fig_hist.add_hline(y=ENSEMBLE_LEVEL1, line_dash="dash",
+                                           line_color=AMBER, annotation_text="L1 Review")
+                        fig_hist.add_hline(y=ENSEMBLE_LEVEL2, line_dash="solid",
+                                           line_color=RED,   annotation_text="L2 Enforce")
+                        fig_hist.update_layout(
+                            title=f"15-Transaction LSTM Window — {sel_ent}",
+                            xaxis_title="Transaction (chronological)",
+                            yaxis_title="Score",
+                            height=360,
+                            plot_bgcolor=WHITE, paper_bgcolor=WHITE,
+                            font=dict(color=TEXT, size=11),
+                            legend=dict(orientation="h", y=-0.25),
+                            margin=dict(t=40, b=60, l=50, r=20)
+                        )
+                        st.plotly_chart(fig_hist, use_container_width=True)
+
+                    with h2c:
+                        # IF vs LSTM scatter for this entity
+                        fig_if = go.Figure()
+                        colors = [RED if f else BLUE for f in df_window["fraud"]]
+                        fig_if.add_trace(go.Scatter(
+                            x=df_window["if_score"], y=df_window["lstm_score"],
+                            mode="markers+text",
+                            text=df_window["txn"],
+                            textposition="top center",
+                            marker=dict(size=12, color=colors,
+                                        line=dict(width=1, color="white")),
+                            name="Transactions"
+                        ))
+                        fig_if.add_hline(y=ENSEMBLE_LEVEL1, line_dash="dash",
+                                         line_color=AMBER)
+                        fig_if.update_layout(
+                            title="IF Score vs LSTM Score (Window)",
+                            xaxis_title="Isolation Forest Score",
+                            yaxis_title="LSTM Reconstruction Error",
+                            height=360,
+                            plot_bgcolor=WHITE, paper_bgcolor=WHITE,
+                            font=dict(color=TEXT, size=11),
+                            margin=dict(t=40, b=40, l=50, r=20)
+                        )
+                        # legend annotation
+                        fig_if.add_annotation(
+                            x=0.02, y=0.95, xref="paper", yref="paper",
+                            text="🔴 Confirmed Fraud  🔵 Normal",
+                            showarrow=False, font=dict(size=10, color=TEXT),
+                            bgcolor=LIGHT, bordercolor=GREY
+                        )
+                        st.plotly_chart(fig_if, use_container_width=True)
+
+                    st.caption(
+                        f"Showing last {len(df_window)} transactions for {sel_ent} "
+                        f"(LSTM sliding window = 15 txn). "
+                        f"Red markers = confirmed fraud. Dashed = L1 threshold, Solid = L2 threshold."
+                    )
+                else:
+                    st.info("No scored transactions found for this entity.")
+            else:
+                st.info("No entities found in the database.")
+
+        # ── C6: Feature Distribution Analysis ────────────────
+        st.divider()
+        with st.expander("📊  Feature Distribution Analysis  —  Anomalous vs Normal", expanded=True):
+            sh("C6 — Feature Distributions: Anomalous vs Normal Transactions (All 7 MMADF Features)")
+            df_feat = query(f"""
+                SELECT
+                    f.value_deviation_ratio,
+                    f.hs_risk_category,
+                    f.declarant_risk_tier,
+                    f.submission_hour,
+                    f.freq_30d,
+                    f.freq_7d,
+                    f.days_since_last,
+                    CASE WHEN s.ensemble_score >= {ENSEMBLE_LEVEL2} THEN 'Anomalous (L2)'
+                         WHEN s.ensemble_score >= {ENSEMBLE_LEVEL1} THEN 'Anomalous (L1)'
+                         ELSE 'Normal' END AS status
+                FROM feature_vectors f
+                JOIN anomaly_scores s ON s.dec_id=f.dec_id
+                LIMIT 2000
+            """)
+
+            if df_feat is not None and not df_feat.empty:
+                features_meta = [
+                    ("value_deviation_ratio", "Value Deviation Ratio",   "σ above entity mean"),
+                    ("hs_risk_category",      "HS Risk Category",        "Risk tier (1–5)"),
+                    ("declarant_risk_tier",   "Declarant Risk Tier",     "Risk tier (1–5)"),
+                    ("submission_hour",       "Submission Hour",         "Hour of day (0–23)"),
+                    ("freq_30d",              "Frequency (30-day)",      "Transactions in 30 days"),
+                    ("freq_7d",               "Frequency (7-day)",       "Transactions in 7 days"),
+                    ("days_since_last",       "Days Since Last",         "Days between transactions"),
+                ]
+                color_map = {
+                    "Normal":        BLUE,
+                    "Anomalous (L1)": AMBER,
+                    "Anomalous (L2)": RED
+                }
+
+                cols_per_row = 3
+                for row_start in range(0, len(features_meta), cols_per_row):
+                    row_feats = features_meta[row_start:row_start+cols_per_row]
+                    cols = st.columns(len(row_feats))
+                    for col, (feat_col, feat_label, feat_unit) in zip(cols, row_feats):
+                        with col:
+                            fig_f = go.Figure()
+                            for status, clr in color_map.items():
+                                sub = df_feat[df_feat["status"]==status][feat_col].dropna()
+                                if len(sub) == 0:
+                                    continue
+                                fig_f.add_trace(go.Histogram(
+                                    x=sub,
+                                    name=status,
+                                    marker_color=clr,
+                                    opacity=0.72,
+                                    nbinsx=20
+                                ))
+                            fig_f.update_layout(
+                                title=dict(text=feat_label, font=dict(size=12)),
+                                xaxis_title=feat_unit,
+                                yaxis_title="Count",
+                                barmode="overlay",
+                                height=250,
+                                plot_bgcolor=WHITE, paper_bgcolor=WHITE,
+                                font=dict(color=TEXT, size=10),
+                                margin=dict(t=35, b=40, l=40, r=10),
+                                showlegend=(row_start==0 and feat_col==features_meta[0][0]),
+                                legend=dict(orientation="h", y=-0.35, font=dict(size=9))
+                            )
+                            st.plotly_chart(fig_f, use_container_width=True)
+
+                # summary stats table
+                st.caption("Distribution comparison across all 7 MMADF feature dimensions. "
+                           "Blue = Normal transactions · Amber = Level 1 alerts · Red = Level 2 enforcement alerts.")
+                try:
+                    summary = df_feat.groupby("status")[
+                        [f[0] for f in features_meta]
+                    ].mean().round(3).T
+                    summary.index = [f[1] for f in features_meta]
+                    st.dataframe(summary, use_container_width=True)
+                except Exception:
+                    pass
+            else:
+                st.info("Feature vector table not found or empty.")
+
     # ════════════════════════════════════════════════════════
     # PAGE: RESEARCH OVERVIEW
     # ════════════════════════════════════════════════════════
