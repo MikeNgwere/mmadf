@@ -175,9 +175,13 @@ def fit_artifacts(df, f, windows):
     detector.fit(x[train_normal])
     raw_if = -detector.score_samples(x)
     normalized_if, if_q = _normalizer(raw_if, raw_if[train_normal])
+    # Exclude reference-only cold-start rows from every LSTM fitting window.
+    # Otherwise cold calibration records could influence the fitted LSTM.
+    cold_reference_set = set(cold_reference.tolist())
     train_window_ids = [
         i for i in train_normal if windows[i, 0] >= 0
         and np.all(windows[i] < cut)
+        and not any(j in cold_reference_set for j in windows[i])
         and labels.iloc[windows[i]].eq(False).all()
     ]
     if len(train_window_ids) < 30:
@@ -259,6 +263,7 @@ def fit_artifacts(df, f, windows):
 
     result = dict(
         calibration_policy=policy,
+        cold_reference_count=len(cold_reference),
         if_tau1=if_tau1, if_tau2=if_tau2,
         version=MODEL_VERSION, scaler=scaler, if_model=detector,
         lstm_state={k:v.cpu() for k,v in net.state_dict().items()},
@@ -286,6 +291,7 @@ def fit_artifacts(df, f, windows):
                 "calibration_normal":len(cal_normal),"sequence_length":SEQ_LEN,
                 "score_type":"continuous_unbounded","label":"MMADF V3 IF+LSTM cold-start aware",
                 "calibration_policy":policy,
+                "cold_reference_count":len(cold_reference),
                 "training_end_dec_id":int(df.iloc[cut-1]["dec_id"]),
                 "sealed_holdout":heldout
             })))
@@ -378,6 +384,9 @@ def run_detection_cycle(batch_size=500, dec_ids=None, force=False, verbose=False
         temporal=float(r.lstm_score) if np.isfinite(r.lstm_score) else None
         score=float(r.ensemble_score)
         vector={name:float(value) for name,value in zip(FEATURES,f[i])}
+        vector.update(scoring_regime=str(r.scoring_regime),
+                      applied_tau1=float(r.applied_tau1),
+                      applied_tau2=float(r.applied_tau2))
         details.append(dict(dec_id=dec_id,scoring_regime=str(r.scoring_regime),if_score=float(r.if_score),
                             lstm_score=temporal,ensemble_score=score,
                             alert_level=level))
