@@ -37,6 +37,7 @@ def load_experiment_results():
         return None
 
 from src.config import DB_CONFIG, FEATURES, ENSEMBLE_LEVEL1, ENSEMBLE_LEVEL2
+from dashboard.research_validation import render_research_validation
 
 # ── Professional Academic Colour Palette ───────────────────
 # Clean, journal-appropriate — no bright or fancy colours
@@ -588,6 +589,7 @@ def main_app():
         "📊  Dashboard",
         "🚨  Alerts",
         "📈  Performance",
+        "🧪  Verified Research",
         "🔍  Score Explorer",
         "📝  Submit",
         "👥  Declarants",
@@ -851,6 +853,9 @@ def main_app():
     # ════════════════════════════════════════════════════════
     # PAGE: MODEL PERFORMANCE
     # ════════════════════════════════════════════════════════
+    elif "Verified Research" in page:
+        render_research_validation(query)
+
     elif "Performance" in page:
         st.markdown("<h2>📈 Model Performance</h2>",
                     unsafe_allow_html=True)
