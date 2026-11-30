@@ -943,6 +943,7 @@ def main_app():
     # PAGE: SCORE EXPLORER
     # ════════════════════════════════════════════════════════
     elif "Score Explorer" in page:
+        st.caption("Versioned V2 scores only. Legacy anomaly scores are not comparable with V2 scores.")
         st.markdown("<h2>🔍 Score Explorer</h2>",
                     unsafe_allow_html=True)
         f1,f2,f3,f4 = st.columns(4)
@@ -967,7 +968,7 @@ def main_app():
                    ROUND(COALESCE(s.lstm_score,0)::numeric,4)
                        AS temporal
             FROM declarations d
-            JOIN anomaly_scores s ON s.dec_id=d.dec_id
+            JOIN anomaly_scores s ON s.dec_id=d.dec_id AND s.model_version='mmadf-v2-lstm-2026'
             JOIN declarants dec
                 ON dec.declarant_id=d.declarant_id
             WHERE s.ensemble_score BETWEEN {min_s} AND {max_s} {sw}
@@ -1142,7 +1143,7 @@ def main_app():
                     fig_shap.add_vline(x=0, line_width=1, line_color=TEXT)
                     fig_shap.update_layout(
                         height=360,
-                        xaxis_title="SHAP Value (contribution to anomaly score)",
+                        xaxis_title="Feature magnitude (not SHAP attribution)",
                         yaxis_title="",
                         plot_bgcolor=WHITE,
                         paper_bgcolor=WHITE,
@@ -1166,7 +1167,7 @@ def main_app():
         # ── C5: Entity Transaction History ───────────────────
         st.divider()
         with st.expander("🕐  Entity Transaction History  —  LSTM Sliding Window", expanded=True):
-            sh("C5 — Per-Entity Temporal Transaction Sequence (15-Transaction LSTM Window)")
+            sh("C5 — Per-Entity Temporal Transaction Sequence (5-Transaction LSTM Window)")
             # Entity selector
             df_ents = query(
                 "SELECT declarant_id, full_name FROM declarants ORDER BY full_name LIMIT 300"
@@ -1186,7 +1187,7 @@ def main_app():
                            ROUND(s.ensemble_score::numeric,4)             AS ensemble,
                            COALESCE(d.is_fraud_confirmed,FALSE)           AS fraud
                     FROM declarations d
-                    JOIN anomaly_scores s ON s.dec_id=d.dec_id
+                    JOIN anomaly_scores s ON s.dec_id=d.dec_id AND s.model_version='mmadf-v2-lstm-2026'
                     WHERE d.declarant_id={sel_id}
                     ORDER BY d.submission_time DESC
                     LIMIT 20
@@ -1197,7 +1198,7 @@ def main_app():
                     df_hist["txn"] = [f"T{i+1}" for i in range(len(df_hist))]
 
                     # highlight the last 15 (LSTM window)
-                    window_size = 15
+                    window_size = SEQ_LEN
                     window_start = max(0, len(df_hist) - window_size)
                     df_window    = df_hist.iloc[window_start:].copy()
 
@@ -1228,7 +1229,7 @@ def main_app():
                         fig_hist.add_hline(y=tau2, line_dash="solid",
                                            line_color=RED,   annotation_text="L2 Enforce")
                         fig_hist.update_layout(
-                            title=f"15-Transaction LSTM Window — {sel_ent}",
+                            title=f"5-Transaction LSTM Window — {sel_ent}",
                             xaxis_title="Transaction (chronological)",
                             yaxis_title="Score",
                             height=360,
@@ -1274,7 +1275,7 @@ def main_app():
 
                     st.caption(
                         f"Showing last {len(df_window)} transactions for {sel_ent} "
-                        f"(LSTM sliding window = 15 txn). "
+                        f"(LSTM sliding window = 5 txn). "
                         f"Red markers = confirmed fraud. Dashed = L1 threshold, Solid = L2 threshold."
                     )
                 else:
@@ -1299,7 +1300,7 @@ def main_app():
                          WHEN s.ensemble_score >= {tau1} THEN 'Anomalous (L1)'
                          ELSE 'Normal' END AS status
                 FROM anomaly_scores s
-                WHERE s.feature_vector IS NOT NULL
+                WHERE s.feature_vector IS NOT NULL AND s.model_version='mmadf-v2-lstm-2026'
                 LIMIT 2000
             """)
 
