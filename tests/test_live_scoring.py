@@ -1,5 +1,6 @@
 """Offline smoke tests: no Supabase credentials or production writes required."""
 import unittest
+from unittest.mock import MagicMock, patch
 from datetime import datetime, timedelta
 import numpy as np
 import pandas as pd
@@ -7,7 +8,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.ensemble import IsolationForest
 from src.config import FEATURES
 from src.live_scoring import (
-    MODEL_VERSION,SEQ_LEN,_lstm_class,causal_features,score_dataframe
+    MODEL_VERSION,SEQ_LEN,_lstm_class,causal_features,score_dataframe,fit_artifacts
 )
 
 
@@ -35,6 +36,26 @@ class TestLiveScoring(unittest.TestCase):
         self.assertTrue((w[0] == -1).all())
         self.assertTrue((w[8] == [0,2,4,6,8]).all())
         self.assertTrue(np.isfinite(f).all())
+
+    def test_training_calibration_and_heldout_without_database_writes(self):
+        n=600
+        start=datetime(2025,1,1)
+        frame=pd.DataFrame([
+            dict(dec_id=i+1,declarant_id=(i%12)+1,
+                 hs_code="1001" if i%2 else "1002",origin_country="ZWE",
+                 declared_value_usd=100.+i%50,
+                 submission_time=start+timedelta(hours=i),
+                 hs_risk_category=3,declarant_risk_tier=2,
+                 is_fraud_confirmed=(i%11==0))
+            for i in range(n)
+        ])
+        features,windows=causal_features(frame)
+        fake_connection=MagicMock()
+        with patch("src.live_scoring._connection",return_value=fake_connection):
+            artifact=fit_artifacts(frame,features,windows)
+        self.assertTrue(artifact["tau2"]>=artifact["tau1"])
+        self.assertIn("lstm_state",artifact)
+        self.assertIn("if_tau2",artifact)
 
     def test_lstm_is_genuine_and_alerts_are_nested(self):
         torch=__import__("torch")
