@@ -1369,6 +1369,105 @@ def main_app():
             st.dataframe(df_ex, use_container_width=True,
                          height=360, hide_index=True)
 
+        # ── C4: Per-Alert SHAP Explainability ────────────────
+        st.divider()
+        with st.expander("🔍  Per-Alert SHAP Feature Contributions", expanded=True):
+            sh("C4 — Per-Alert SHAP Value Visualisation (Feature Contributions to Anomaly Score)")
+            st.caption(
+                "SHAP values stored as JSONB in PostgreSQL — available for Level 2 alerts only. "
+                "Positive values push the score toward anomalous; negative values pull toward normal."
+            )
+
+            # Fetch Level 2 alerts that have SHAP data stored
+            df_shap_list = query("""
+                SELECT s.score_id,
+                       d.dec_id,
+                       TO_CHAR(d.submission_time, 'YYYY-MM-DD HH24:MI') AS submitted,
+                       d.declarant_id,
+                       dec.full_name,
+                       ROUND(s.ensemble_score::numeric, 4) AS ensemble_score,
+                       s.feature_vector
+                FROM anomaly_scores s
+                JOIN declarations d ON d.dec_id = s.dec_id
+                JOIN declarants dec ON dec.declarant_id = d.declarant_id
+                WHERE s.ensemble_score >= 0.85
+                  AND s.feature_vector IS NOT NULL
+                ORDER BY s.ensemble_score DESC
+                LIMIT 100
+            """)
+
+            if df_shap_list is not None and not df_shap_list.empty:
+                # Build selector label
+                df_shap_list["label"] = (
+                    df_shap_list["submitted"] + "  |  " +
+                    df_shap_list["full_name"] + "  |  score=" +
+                    df_shap_list["ensemble_score"].astype(str)
+                )
+                sel_label = st.selectbox(
+                    "Select Level 2 Alert", df_shap_list["label"].tolist(), key="shap_sel"
+                )
+                row = df_shap_list[df_shap_list["label"] == sel_label].iloc[0]
+
+                # Parse JSONB
+                import json as _json
+                fv = row["feature_vector"]
+                if isinstance(fv, str):
+                    fv = _json.loads(fv)
+
+                FEATURE_LABELS = {
+                    "value_deviation_ratio": "Value Deviation Ratio",
+                    "hs_risk_category":      "HS Risk Category",
+                    "declarant_risk_tier":   "Declarant Risk Tier",
+                    "submission_hour":       "Submission Hour",
+                    "freq_30d":              "Frequency (30d)",
+                    "freq_7d":               "Frequency (7d)",
+                    "days_since_last":       "Days Since Last",
+                }
+
+                if isinstance(fv, dict) and fv:
+                    # Build sorted bar data
+                    items = [
+                        (FEATURE_LABELS.get(k, k), float(v))
+                        for k, v in fv.items()
+                        if k in FEATURE_LABELS
+                    ]
+                    items.sort(key=lambda x: x[1])          # ascending so largest bar is at top
+                    labels_shap = [i[0] for i in items]
+                    values_shap = [i[1] for i in items]
+                    colors_shap = [RED if v >= 0 else BLUE for v in values_shap]
+
+                    fig_shap = go.Figure(go.Bar(
+                        x=values_shap,
+                        y=labels_shap,
+                        orientation="h",
+                        marker_color=colors_shap,
+                        text=[f"{v:+.4f}" for v in values_shap],
+                        textposition="outside",
+                    ))
+                    fig_shap.add_vline(x=0, line_width=1, line_color=TEXT)
+                    fig_shap.update_layout(
+                        height=360,
+                        xaxis_title="SHAP Value (contribution to anomaly score)",
+                        yaxis_title="",
+                        plot_bgcolor=WHITE,
+                        paper_bgcolor=WHITE,
+                        margin=dict(t=20, b=50, l=180, r=80),
+                        font=dict(color=TEXT, size=11),
+                        showlegend=False,
+                    )
+                    st.plotly_chart(fig_shap, use_container_width=True)
+
+                    # Summary metric row
+                    mc1, mc2, mc3 = st.columns(3)
+                    top_feat = max(items, key=lambda x: x[1])
+                    mc1.metric("Top Driver", top_feat[0], f"{top_feat[1]:+.4f}")
+                    mc2.metric("Ensemble Score", f"{row['ensemble_score']:.4f}", "Level 2 Alert")
+                    mc3.metric("Entity", row["full_name"])
+                else:
+                    st.info("No SHAP feature values stored for this alert (SHAP library may not have been installed when this alert was scored).")
+            else:
+                st.info("No Level 2 alerts with stored SHAP data found. Run the scoring engine on new declarations to generate SHAP explanations.")
+
         # ── C5: Entity Transaction History ───────────────────
         st.divider()
         with st.expander("🕐  Entity Transaction History  —  LSTM Sliding Window", expanded=True):
