@@ -64,7 +64,7 @@ def _regime_audit(scores,truth,groups,cal_reference,cutoff,tier,arm,mode):
         **stats)
 
 
-def evaluate_warm_ablation(df,seed=42,epochs=8):
+def evaluate_warm_ablation(df,seed=42,epochs=8,modes=MODES):
     """Fit normal/as-stored and risk-neutralized models on identical group IDs.
 
     No held-out labels used in model/threshold selection. Always report
@@ -74,8 +74,11 @@ def evaluate_warm_ablation(df,seed=42,epochs=8):
     warm_results=[]
     calibration_details=[]
     risk_audit=audit_risk_availability(frame)
+    modes=tuple(modes)
+    if not modes or len(set(modes))!=len(modes) or any(mode not in MODES for mode in modes):
+        raise ValueError("Unknown or repeated V4.1 feature modes")
     observed_test=None
-    for mode in MODES:
+    for mode in modes:
         scored,meta,test=train_integrated(frame,seed=seed,epochs=epochs,
                                          risk_features_mode=mode)
         if observed_test is not None and not np.array_equal(test,observed_test):
@@ -117,10 +120,10 @@ def evaluate_warm_ablation(df,seed=42,epochs=8):
             risk_audit)
 
 
-def run_v41_study():
+def run_v41_study(modes=MODES):
     df=load_source_records()
-    metrics,calibration,feature_audit=evaluate_warm_ablation(df)
-    return dict(version=VERSION,metrics=metrics,calibration=calibration,
+    metrics,calibration,feature_audit=evaluate_warm_ablation(df,modes=modes)
+    return dict(version=VERSION,feature_modes=tuple(modes),metrics=metrics,calibration=calibration,
         feature_audit=feature_audit,n=len(df),
         note=("Exploratory single-seed declarant-disjoint retrospective "
               "ablation of previously inspected synthetic data; warm arms "

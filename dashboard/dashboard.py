@@ -2220,18 +2220,36 @@ def main_app():
                    "calibrated thresholds for each method. Includes a "
                    "risk-feature neutralisation test because current risk "
                    "tiers lack effective-dated snapshots.")
+        mode_label=st.selectbox(
+            "Feature-time sensitivity run",
+            ["As stored (historical risk values unverified)",
+             "Neutralized (exclude mutable risk categories)"],
+            index=0,key="v41_run_mode")
+        selected_mode=("as_stored" if mode_label.startswith("As stored")
+                       else "neutralized")
+        st.caption("Run one mode at a time to limit cloud memory and CPU load. "
+                   "The warm IF-only/LSTM-only/hybrid comparison still uses "
+                   "exactly the same evaluation declarations within each mode.")
         if st.button("▶ Run V4.1 Ablation & Leakage Audit",
                      use_container_width=True,key="run_v41_audit"):
-            with st.spinner("Training paired warm models and auditing risk features..."):
+            with st.spinner("Training V4.1 selected mode and auditing risk features..."):
                 try:
                     from src.v41_warm_audit import run_v41_study
-                    st.session_state["v41_audit"]=run_v41_study()
-                    st.success("V4.1 research study completed; V2 remains operational.")
+                    result=run_v41_study(modes=(selected_mode,))
+                    st.session_state["v41_audit"]=result
+                    st.success("V4.1 selected-mode study completed; V2 remains operational.")
                 except Exception as err:
+                    st.session_state.pop("v41_audit",None)
                     st.error("V4.1 study failed; operational scoring is unchanged.")
-                    st.caption(f"{type(err).__name__}: {err}")
+                    if isinstance(err,(ValueError,AssertionError)):
+                        st.caption(f"Diagnostic: {type(err).__name__}: {err}")
+                    else:
+                        st.caption(f"Diagnostic category: {type(err).__name__}")
+                    st.info("If this error continues, share the diagnostic shown above. "
+                            "Operational V2 is unaffected.")
         v41=st.session_state.get("v41_audit")
         if v41:
+            st.caption("Completed feature mode: "+", ".join(v41["feature_modes"]))
             st.warning(v41["note"])
             sh("Matched warm-declarant ablation")
             st.dataframe(v41["metrics"],hide_index=True,use_container_width=True)
