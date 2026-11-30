@@ -2127,6 +2127,59 @@ def main_app():
                 file_name="mmadf_v33_group_calibration.csv",
                 mime="text/csv",key="v33_csv")
             st.caption("Calibration upper confidence levels are NOT test-set FPR guarantees.")
+        st.divider()
+        sh("V3.4 Cost-Sensitive Fraud Detection — Shadow Research")
+        st.caption("Compare V3.2 percentile, V3.3 group-bootstrap and V3.4 "
+                   "cost-selected thresholds on the same held-out declarants. "
+                   "FP cost is an illustrative unit; missed-fraud costs are "
+                   "hypothetical multiples, not actual tax losses.")
+        if st.button("▶ Run V3.4 Cost-Sensitivity Study",
+                     key="run_v34_cost_study",use_container_width=True):
+            with st.spinner("Comparing hypothetical fraud and investigation costs..."):
+                try:
+                    from src.v34_cost_sensitive import run_v34_study
+                    st.session_state["v34_cost_study"]=run_v34_study()
+                    st.success("V3.4 exploratory cost study completed; V2 remains operational.")
+                except Exception as exc:
+                    st.error("V3.4 research evaluation failed; operational data unchanged.")
+                    st.caption(f"{type(exc).__name__}: {exc}")
+        v34=st.session_state.get("v34_cost_study")
+        if v34:
+            st.warning(v34["note"])
+            ratio=st.select_slider("Illustrative missed-fraud cost relative to one false alert",
+                                   options=list(v34["ratios"]),value=10,
+                                   key="v34_ratio")
+            subset=v34["summary"][v34["summary"]["ratio"]==ratio]
+            st.caption("Lower mean cost per 100 declarations is preferable at "
+                       "the selected hypothetical cost ratio; examine fraud recall and "
+                       "false-positive rates alongside cost.")
+            st.dataframe(subset,hide_index=True,use_container_width=True)
+            c1,c2=st.columns(2)
+            with c1:
+                sh("Level 1 — mean cost by policy")
+                fig=px.bar(subset[subset.tier=="L1"],
+                    x="model",y="mean_cost_per_100",
+                    labels={"mean_cost_per_100":"Hypothetical cost per 100",
+                            "model":"Threshold policy"})
+                st.plotly_chart(fig,use_container_width=True)
+            with c2:
+                sh("Level 2 — mean cost by policy")
+                fig=px.bar(subset[subset.tier=="L2"],
+                    x="model",y="mean_cost_per_100",
+                    labels={"mean_cost_per_100":"Hypothetical cost per 100",
+                            "model":"Threshold policy"})
+                st.plotly_chart(fig,use_container_width=True)
+            with st.expander("All scenarios and per-split confusion metrics"):
+                st.dataframe(v34["summary"],hide_index=True,use_container_width=True)
+                st.dataframe(v34["metrics"],hide_index=True,use_container_width=True)
+            st.download_button("Download V3.4 cost-sensitive CSV",
+                data=v34["metrics"].to_csv(index=False).encode("utf-8"),
+                file_name="mmadf_v34_cost_sensitive.csv",mime="text/csv",
+                key="download_v34_metrics")
+            st.download_button("Download calibration selections CSV",
+                data=v34["calibration"].to_csv(index=False).encode("utf-8"),
+                file_name="mmadf_v34_calibration.csv",mime="text/csv",
+                key="download_v34_calibration")
     # ════════════════════════════════════════════════════════
     # PAGE: ADMIN
     # ════════════════════════════════════════════════════════
