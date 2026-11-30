@@ -346,90 +346,86 @@ def run_detection_cycle(batch_size=500, dec_ids=None, force=False, verbose=False
     if targets.empty:
         return {"scored":0,"alerts_l1":0,"alerts_l2":0,"version":MODEL_VERSION,
                 "tau1":art["tau1"],"tau2":art["tau2"],"details":[]}
-    details = []
-    # Never silently alter existing historical fraud confirmation labels.
+    # Prepare before acquiring lock; per-transaction DB round trips are too slow
+    # for cloud-hosted 500-10,000 transaction batches.
+    details, score_rows, alert_rows = [], [], []
+    for i, r in targets.iterrows():
+        dec_id=int(r.dec_id)
+        level=int(r.alert_level)
+        temporal=float(r.lstm_score) if np.isfinite(r.lstm_score) else None
+        score=float(r.ensemble_score)
+        vector={name:float(value) for name,value in zip(FEATURES,f[i])}
+        details.append(dict(dec_id=dec_id,if_score=float(r.if_score),
+                            lstm_score=temporal,ensemble_score=score,
+                            alert_level=level))
+        score_rows.append((dec_id,float(r.if_score),temporal,score,Json(vector),MODEL_VERSION))
+        if level:
+            alert_rows.append((dec_id,level,_fraud_rule(f[i])))
+    ids=[v["dec_id"] for v in details]
     with _connection() as conn:
-        try:
-            with conn.cursor() as cur:
-                cur.execute("SELECT pg_advisory_xact_lock(53762891)")
-                for i, r in targets.iterrows():
-                    dec_id = int(r.dec_id)
-                    score = float(r.ensemble_score)
-                    lvl = int(r.alert_level)
-                    temporal = float(r.lstm_score) if np.isfinite(r.lstm_score) else None
-                    fv = {feature:float(value) for feature,value in zip(FEATURES,f[i])}
-                    # Archive historical alert state before updating its linked score.
-                    cur.execute("""
-                        INSERT INTO public.mmadf_alert_history
-                        (alert_id, previous_model_version, dec_id, alert_level,
-                         fraud_type_predicted, feature_contribution,
-                         triggered_at, resolved, was_true_positive)
-                        SELECT a.alert_id, s.model_version, a.dec_id, a.alert_level,
-                               a.fraud_type_predicted, a.feature_contribution,
-                               a.triggered_at, a.resolved, a.was_true_positive
-                        FROM alerts a JOIN anomaly_scores s ON s.score_id=a.score_id
-                        WHERE a.dec_id=%s AND s.model_version IS DISTINCT FROM %s
-                        ON CONFLICT (alert_id,previous_model_version) DO NOTHING
-                    """, (dec_id, MODEL_VERSION))
-                    cur.execute("""
-                        INSERT INTO public.mmadf_score_history
-                        (dec_id, previous_model_version, if_score, lstm_score,
-                         ensemble_score, scored_at, feature_vector)
-                        SELECT dec_id, model_version, if_score, lstm_score,
-                               ensemble_score, scored_at, feature_vector
-                        FROM anomaly_scores
-                        WHERE dec_id=%s AND model_version IS DISTINCT FROM %s
-                        ON CONFLICT (dec_id, previous_model_version) DO NOTHING
-                    """, (dec_id, MODEL_VERSION))
-                    cur.execute("""
-                        INSERT INTO anomaly_scores
-                        (dec_id,if_score,lstm_score,ensemble_score,feature_vector,model_version)
-                        VALUES (%s,%s,%s,%s,%s,%s)
-                        ON CONFLICT (dec_id) DO UPDATE
-                        SET if_score=EXCLUDED.if_score,
-                            lstm_score=EXCLUDED.lstm_score,
-                            ensemble_score=EXCLUDED.ensemble_score,
-                            feature_vector=EXCLUDED.feature_vector,
-                            model_version=EXCLUDED.model_version,
-                            scored_at=NOW()
-                        RETURNING score_id
-                    """, (dec_id,float(r.if_score),temporal,score,Json(fv),MODEL_VERSION))
-                    score_id=cur.fetchone()[0]
-                    # Update only unresolved alert associated with this declaration.
-                    cur.execute("""
-                        SELECT alert_id FROM alerts
-                        WHERE dec_id=%s AND resolved=FALSE
-                        ORDER BY triggered_at DESC LIMIT 1
-                    """, (dec_id,))
-                    prior = cur.fetchone()
-                    if lvl:
-                        fraud_type = _fraud_rule(f[i])
-                        if prior:
-                            cur.execute("""
-                                UPDATE alerts SET score_id=%s,alert_level=%s,
-                                fraud_type_predicted=%s,
-                                feature_contribution=NULL,triggered_at=NOW()
-                                WHERE alert_id=%s
-                            """, (score_id,lvl,fraud_type,prior[0]))
-                        else:
-                            cur.execute("""
-                                INSERT INTO alerts
-                                (dec_id,score_id,alert_level,fraud_type_predicted)
-                                VALUES(%s,%s,%s,%s)
-                            """,(dec_id,score_id,lvl,fraud_type))
-                        if lvl==2:
-                            cur.execute("UPDATE declarations SET status='flagged' WHERE dec_id=%s", (dec_id,))
-                    elif prior:
-                        # Retain historical alert for audit; mark resolved is a human action.
-                        # The current classification is shown by the V2 score, not stale alert.
-                        pass
-                    details.append(dict(dec_id=dec_id,if_score=float(r.if_score),
-                                        lstm_score=temporal,ensemble_score=score,
-                                        alert_level=lvl))
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
+        with conn.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(53762891)")
+            # Archive original records before overwriting anomaly_scores.
+            cur.execute("""
+                INSERT INTO public.mmadf_alert_history
+                  (alert_id,previous_model_version,dec_id,alert_level,
+                   fraud_type_predicted,feature_contribution,
+                   triggered_at,resolved,was_true_positive)
+                SELECT a.alert_id,s.model_version,a.dec_id,a.alert_level,
+                       a.fraud_type_predicted,a.feature_contribution,
+                       a.triggered_at,a.resolved,a.was_true_positive
+                FROM alerts a JOIN anomaly_scores s ON a.score_id=s.score_id
+                WHERE a.dec_id = ANY(%s) AND s.model_version IS DISTINCT FROM %s
+                ON CONFLICT(alert_id,previous_model_version) DO NOTHING
+            """,(ids,MODEL_VERSION))
+            cur.execute("""
+                INSERT INTO public.mmadf_score_history
+                  (dec_id,previous_model_version,if_score,lstm_score,
+                   ensemble_score,scored_at,feature_vector)
+                SELECT dec_id,model_version,if_score,lstm_score,
+                       ensemble_score,scored_at,feature_vector
+                FROM anomaly_scores
+                WHERE dec_id = ANY(%s) AND model_version IS DISTINCT FROM %s
+                ON CONFLICT(dec_id,previous_model_version) DO NOTHING
+            """,(ids,MODEL_VERSION))
+            execute_values(cur,"""
+                INSERT INTO anomaly_scores
+                  (dec_id,if_score,lstm_score,ensemble_score,feature_vector,model_version)
+                VALUES %s
+                ON CONFLICT(dec_id) DO UPDATE
+                  SET if_score=EXCLUDED.if_score,
+                      lstm_score=EXCLUDED.lstm_score,
+                      ensemble_score=EXCLUDED.ensemble_score,
+                      feature_vector=EXCLUDED.feature_vector,
+                      model_version=EXCLUDED.model_version,
+                      scored_at=NOW()
+            """,score_rows,page_size=500)
+            if alert_rows:
+                # Bring any existing unresolved alert up to date; do not change
+                # human investigation outcomes on resolved historical alerts.
+                execute_values(cur,"""
+                    UPDATE alerts a
+                    SET score_id=s.score_id, alert_level=v.lvl,
+                        fraud_type_predicted=v.fraud_type,
+                        feature_contribution=NULL, triggered_at=NOW()
+                    FROM (VALUES %s) AS v(dec_id,lvl,fraud_type)
+                    JOIN anomaly_scores s ON s.dec_id=v.dec_id
+                    WHERE a.dec_id=v.dec_id AND a.resolved=FALSE
+                """,alert_rows,page_size=500)
+                execute_values(cur,"""
+                    INSERT INTO alerts(dec_id,score_id,alert_level,fraud_type_predicted)
+                    SELECT v.dec_id,s.score_id,v.lvl,v.fraud_type
+                    FROM (VALUES %s) AS v(dec_id,lvl,fraud_type)
+                    JOIN anomaly_scores s ON s.dec_id=v.dec_id
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM alerts a
+                        WHERE a.dec_id=v.dec_id AND a.resolved=FALSE
+                    )
+                """,alert_rows,page_size=500)
+                high=[d for d,lvl,_ in alert_rows if lvl==2]
+                if high:
+                    cur.execute("UPDATE declarations SET status='flagged' WHERE dec_id=ANY(%s)",(high,))
+    # psycopg2 context commits once, or rolls back the whole batch on error.
     return dict(scored=len(details),
                 alerts_l1=sum(v["alert_level"]==1 for v in details),
                 alerts_l2=sum(v["alert_level"]==2 for v in details),
