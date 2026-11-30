@@ -210,6 +210,9 @@ def fit_artifacts(df, f, windows):
     tau2 = float(np.quantile(scores[cal_normal], .95, method="higher"))
     if not tau2 >= tau1:
         raise ValueError("Incorrect calibrated threshold ordering")
+    # Independent IF-only cutoffs support paired live diagnostic comparisons.
+    if_tau1 = float(np.quantile(normalized_if[cal_normal], .90, method="higher"))
+    if_tau2 = float(np.quantile(normalized_if[cal_normal], .95, method="higher"))
     # One sealed chronological holdout from the SAME operational model build.
     # Never optimise weights or thresholds using this final 20% partition.
     evaluation = np.arange(cal_end,n)
@@ -233,9 +236,6 @@ def fit_artifacts(df, f, windows):
         scope="paired_correctness_sealed_holdout",
         note="No Holm adjustment; single pre-specified comparison")
 
-    # Independent IF-only cutoffs support paired live diagnostic comparisons.
-    if_tau1 = float(np.quantile(normalized_if[cal_normal], .90, method="higher"))
-    if_tau2 = float(np.quantile(normalized_if[cal_normal], .95, method="higher"))
     result = dict(
         if_tau1=if_tau1, if_tau2=if_tau2,
         version=MODEL_VERSION, scaler=scaler, if_model=detector,
