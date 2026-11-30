@@ -880,6 +880,22 @@ def main_app():
             config = metadata.iloc[0]["metadata"]
             if isinstance(config, str):
                 config = json.loads(config)
+            sealed = config.get("sealed_holdout", {})
+            if sealed:
+                st.subheader("Original chronological holdout (not used for training or calibration)")
+                holdout_rows = []
+                for key in ["level1", "level2"]:
+                    if key in sealed:
+                        holdout_rows.append(dict(level=key, **sealed[key]))
+                if holdout_rows:
+                    st.dataframe(pd.DataFrame(holdout_rows),
+                                 use_container_width=True, hide_index=True)
+                paired = sealed.get("mcnemar_level2_vs_if", {})
+                if paired:
+                    st.caption("Exact paired McNemar p-value, IF vs hybrid Level 2: "
+                               + f"{paired['exact_p']:.6g}. "
+                               + "This sealed holdout was not used to select thresholds.")
+                st.divider()
             df_oper = query("""
                 SELECT s.dec_id,s.if_score,s.lstm_score,s.ensemble_score,
                        d.is_fraud_confirmed
