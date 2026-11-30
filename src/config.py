@@ -20,7 +20,7 @@ DB_CONFIG = {
     "port": int(os.environ.get("DB_PORT", 5432)),
     "dbname": os.environ.get("DB_NAME", "postgres"),
     "user": os.environ.get("DB_USER", "postgres.ugazszbxlpuklddxlnrk"),
-    "password": os.environ.get("DB_PASSWORD", "HomeBound263#")
+    "password": os.environ.get("DB_PASSWORD")
 }
 
 # ── Model settings ─────────────────────────────────────────────
