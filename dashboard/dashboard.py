@@ -2007,6 +2007,10 @@ def main_app():
             c1.metric("Comparison transactions",report["evaluation_n"])
             c2.metric("Cold-start in holdout",report["v3_holdout_regimes"]["cold"])
             c3.metric("Warm LSTM in holdout",report["v3_holdout_regimes"]["warm"])
+            if report["v3_holdout_regimes"]["cold"] == 0:
+                st.info("No cold-start examples exist in this chronological holdout. "
+                        "These results cannot establish cold-start effectiveness. "
+                        "A separately held-out unseen-declarant sample is required.")
             data = []
             for regime,versions in report["confusion_by_regime"].items():
                 for model,tier_rows in versions.items():
