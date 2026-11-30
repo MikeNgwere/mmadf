@@ -358,6 +358,19 @@ def run_detection_cycle(batch_size=500, dec_ids=None, force=False, verbose=False
                     lvl = int(r.alert_level)
                     temporal = float(r.lstm_score) if np.isfinite(r.lstm_score) else None
                     fv = {feature:float(value) for feature,value in zip(FEATURES,f[i])}
+                    # Archive historical alert state before updating its linked score.
+                    cur.execute("""
+                        INSERT INTO public.mmadf_alert_history
+                        (alert_id, previous_model_version, dec_id, alert_level,
+                         fraud_type_predicted, feature_contribution,
+                         triggered_at, resolved, was_true_positive)
+                        SELECT a.alert_id, s.model_version, a.dec_id, a.alert_level,
+                               a.fraud_type_predicted, a.feature_contribution,
+                               a.triggered_at, a.resolved, a.was_true_positive
+                        FROM alerts a JOIN anomaly_scores s ON s.score_id=a.score_id
+                        WHERE a.dec_id=%s AND s.model_version IS DISTINCT FROM %s
+                        ON CONFLICT (alert_id,previous_model_version) DO NOTHING
+                    """, (dec_id, MODEL_VERSION))
                     cur.execute("""
                         INSERT INTO public.mmadf_score_history
                         (dec_id, previous_model_version, if_score, lstm_score,
