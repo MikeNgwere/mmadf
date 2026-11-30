@@ -2241,9 +2241,12 @@ def main_app():
                 except Exception as err:
                     st.session_state.pop("v41_audit",None)
                     st.error("V4.1 study failed; operational scoring is unchanged.")
-                    st.exception(err)
-                    st.info("The error details above identify the failing stage. "
-                            "Please share the exception text if the problem persists.")
+                    if isinstance(err,(ValueError,AssertionError)):
+                        st.caption(f"Diagnostic: {type(err).__name__}: {err}")
+                    else:
+                        st.caption(f"Diagnostic category: {type(err).__name__}")
+                    st.info("If this error continues, share the diagnostic shown above. "
+                            "Operational V2 is unaffected.")
         v41=st.session_state.get("v41_audit")
         if v41:
             st.caption("Completed feature mode: "+", ".join(v41["feature_modes"]))
