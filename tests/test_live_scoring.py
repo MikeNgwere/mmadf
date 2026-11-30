@@ -31,7 +31,7 @@ class TestLiveScoring(unittest.TestCase):
         self.assertEqual(f[0,4],1)
         self.assertEqual(f[2,4],2)
         self.assertEqual(f[2,5],2)
-        self.assertEqual(f[2,6],2/24)
+        self.assertAlmostEqual(f[2,6],2/24,places=6)
         self.assertTrue((w[0] == -1).all())
         self.assertTrue((w[8] == [0,2,4,6,8]).all())
         self.assertTrue(np.isfinite(f).all())
