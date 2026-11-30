@@ -64,7 +64,7 @@ def _thresholds(values, ref):
     return t1,t2
 
 
-def train_integrated(df,seed=SEED,epochs=8):
+def train_integrated(df,seed=SEED,epochs=8,risk_features_mode="as_stored"):
     """Train/calibrate once; output shadow scores and immutable-like fit metadata.
 
     All fit/reference rows belong to distinct training/calibration declarants.
@@ -81,6 +81,12 @@ def train_integrated(df,seed=SEED,epochs=8):
     # Replace shared commodity history to exclude held-out declarants from
     # the training reference pool. Other features stay causal per declarant.
     features=isolated_history_features(df,train_groups)
+    if risk_features_mode == "neutralized":
+        # Current mutable risk categories lack submission-time snapshots.
+        # Replace with a neutral constant BEFORE scaler/model/LSTM fitting.
+        features[:, 1:3] = 3.
+    elif risk_features_mode != "as_stored":
+        raise ValueError("Unknown risk feature mode")
     warm=(windows[:,0]>=0)
     training_group=np.isin(groups,train_groups)
     calibration_group=np.isin(groups,cal_groups)
@@ -121,6 +127,7 @@ def train_integrated(df,seed=SEED,epochs=8):
         applied_tau1=tau1,applied_tau2=tau2))
     # Cal/test group definitions are returned solely for reporting/verification.
     metadata=dict(version=VERSION,seed=int(seed),seq_len=SEQ_LEN,
+        risk_features_mode=risk_features_mode,
         if_weight=IF_WEIGHT,
         train_groups=tuple(map(int,train_groups)),
         calibration_groups=tuple(map(int,cal_groups)),
