@@ -42,50 +42,50 @@ def render_research_validation(query):
         ORDER BY alert_level, fold, model
     """, (selected,))
     if metrics.empty:
-        st.warning("No validated fold-level metrics were imported for this run.")
-        return
-    for c in ["tp", "fp", "tn", "fn", "alert_level", "fold"]:
-        metrics[c] = pd.to_numeric(metrics[c], errors="coerce")
-    for c in ["precision", "recall", "f1", "fpr"]:
-        metrics[c] = pd.to_numeric(metrics[c], errors="coerce")
-    summary = metrics.groupby(["model", "alert_level"], as_index=False)[
-        ["tp", "fp", "tn", "fn"]].sum()
-    summary["precision"] = summary["tp"] / (summary["tp"] + summary["fp"]).replace(0, float("nan"))
-    summary["recall"] = summary["tp"] / (summary["tp"] + summary["fn"]).replace(0, float("nan"))
-    summary["f1"] = (2 * summary["tp"] /
-                     (2 * summary["tp"] + summary["fp"] + summary["fn"]).replace(0, float("nan")))
-    summary["fpr"] = summary["fp"] / (summary["fp"] + summary["tn"]).replace(0, float("nan"))
-    summary["evaluated"] = summary[["tp", "fp", "tn", "fn"]].sum(axis=1)
-    summary["alert_level"] = summary["alert_level"].map({0: "Standalone", 1: "Level 1", 2: "Level 2"}).fillna("Other")
+        st.info("This run contains statistical-test evidence; fold-level metrics have not yet been imported.")
+    else:
+        for c in ["tp", "fp", "tn", "fn", "alert_level", "fold"]:
+            metrics[c] = pd.to_numeric(metrics[c], errors="coerce")
+        for c in ["precision", "recall", "f1", "fpr"]:
+            metrics[c] = pd.to_numeric(metrics[c], errors="coerce")
+        summary = metrics.groupby(["model", "alert_level"], as_index=False)[
+            ["tp", "fp", "tn", "fn"]].sum()
+        summary["precision"] = summary["tp"] / (summary["tp"] + summary["fp"]).replace(0, float("nan"))
+        summary["recall"] = summary["tp"] / (summary["tp"] + summary["fn"]).replace(0, float("nan"))
+        summary["f1"] = (2 * summary["tp"] /
+                         (2 * summary["tp"] + summary["fp"] + summary["fn"]).replace(0, float("nan")))
+        summary["fpr"] = summary["fp"] / (summary["fp"] + summary["tn"]).replace(0, float("nan"))
+        summary["evaluated"] = summary[["tp", "fp", "tn", "fn"]].sum(axis=1)
+        summary["alert_level"] = summary["alert_level"].map({0: "Standalone", 1: "Level 1", 2: "Level 2"}).fillna("Other")
 
-    st.subheader("Evaluated classification outcomes")
-    for _, s in summary.iterrows():
-        st.markdown(f"**{s['model']} — {s['alert_level']}**")
-        cols = st.columns(5)
-        cols[0].metric("Transactions", f"{int(s['evaluated']):,}")
-        cols[1].metric("True positives", f"{int(s['tp']):,}")
-        cols[2].metric("False positives", f"{int(s['fp']):,}")
-        cols[3].metric("F1 (pooled)", f"{s['f1']:.4f}")
-        cols[4].metric("FPR (pooled)", f"{s['fpr']:.2%}")
-    st.caption("Pooled F1 is calculated from summed TP/FP/FN; it can differ "
-               "from the average of fold-level F1 scores.")
-    st.dataframe(summary, use_container_width=True, hide_index=True)
-    plot_data = summary.melt(
-        id_vars=["model", "alert_level"],
-        value_vars=["precision", "recall", "f1", "fpr"],
-        var_name="metric", value_name="value"
-    )
-    fig = px.bar(plot_data, x="metric", y="value", color="alert_level",
-                 barmode="group", title="Pooled classification metrics")
-    fig.update_layout(yaxis_range=[0, 1])
-    st.plotly_chart(fig, use_container_width=True)
-    st.subheader("Per-fold confusion matrix counts and metrics")
-    st.dataframe(metrics, use_container_width=True, hide_index=True)
-    st.download_button(
-        "Download validated fold metrics (CSV)",
-        data=metrics.to_csv(index=False).encode("utf-8"),
-        file_name=f"{selected}_fold_metrics.csv", mime="text/csv",
-    )
+        st.subheader("Evaluated classification outcomes")
+        for _, s in summary.iterrows():
+            st.markdown(f"**{s['model']} — {s['alert_level']}**")
+            cols = st.columns(5)
+            cols[0].metric("Transactions", f"{int(s['evaluated']):,}")
+            cols[1].metric("True positives", f"{int(s['tp']):,}")
+            cols[2].metric("False positives", f"{int(s['fp']):,}")
+            cols[3].metric("F1 (pooled)", f"{s['f1']:.4f}")
+            cols[4].metric("FPR (pooled)", f"{s['fpr']:.2%}")
+        st.caption("Pooled F1 is calculated from summed TP/FP/FN; it can differ "
+                   "from the average of fold-level F1 scores.")
+        st.dataframe(summary, use_container_width=True, hide_index=True)
+        plot_data = summary.melt(
+            id_vars=["model", "alert_level"],
+            value_vars=["precision", "recall", "f1", "fpr"],
+            var_name="metric", value_name="value"
+        )
+        fig = px.bar(plot_data, x="metric", y="value", color="alert_level",
+                     barmode="group", title="Pooled classification metrics")
+        fig.update_layout(yaxis_range=[0, 1])
+        st.plotly_chart(fig, use_container_width=True)
+        st.subheader("Per-fold confusion matrix counts and metrics")
+        st.dataframe(metrics, use_container_width=True, hide_index=True)
+        st.download_button(
+            "Download validated fold metrics (CSV)",
+            data=metrics.to_csv(index=False).encode("utf-8"),
+            file_name=f"{selected}_fold_metrics.csv", mime="text/csv",
+        )
 
     tests = query("""
         SELECT test_name, model_a, model_b, statistic,
