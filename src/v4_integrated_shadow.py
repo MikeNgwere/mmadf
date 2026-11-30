@@ -140,7 +140,9 @@ def train_integrated(df,seed=SEED,epochs=8,risk_features_mode="as_stored"):
         # In-memory only: candidate artifacts are not persisted.
         cold_detector=cold_model,warm_detector=warm_model,
         lstm_state={k:v.cpu().clone() for k,v in net.state_dict().items()},
-        temporal_quantiles=temporal_q)
+        temporal_quantiles=temporal_q,
+        warm_if_all=if_scores,warm_lstm_all=temporal,
+        warm_calibration_indices=warm_cal)
     return scoring,metadata,evaluation
 
 
