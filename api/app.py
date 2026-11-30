@@ -330,50 +330,15 @@ def get_declarations():
 # ════════════════════════════════════════════════════════════
 @app.route("/api/performance")
 def performance():
-    """Returns model performance metrics from PostgreSQL data."""
-    from sklearn.metrics import (precision_score, recall_score,
-                                  f1_score)
-
-    rows = db_query("""
-        SELECT d.is_fraud_confirmed,
-               s.if_score,
-               COALESCE(s.lstm_score, 0) AS lstm_score,
-               s.ensemble_score
-        FROM   declarations   d
-        JOIN   anomaly_scores s ON s.dec_id = d.dec_id
-        WHERE  d.is_fraud_confirmed IS NOT NULL
-    """)
-
-    if not rows:
-        return jsonify({"error": "No labelled data available"})
-
-    import numpy as np
-    y_true = np.array([int(r["is_fraud_confirmed"]) for r in rows])
-    configs = {
-        "rule_based":      np.array([int(r["ensemble_score"] >= 0.50) for r in rows]),
-        "isolation_forest":np.array([int(r["if_score"]       >= 0.65) for r in rows]),
-        "lstm_only":       np.array([int(r["lstm_score"]      >= 0.65) for r in rows]),
-        "mmadf_ensemble":  np.array([int(r["ensemble_score"] >= 0.65) for r in rows]),
-    }
-
-    results = {}
-    for name, y_pred in configs.items():
-        p   = precision_score(y_true, y_pred, zero_division=0)
-        r   = recall_score(y_true, y_pred, zero_division=0)
-        f1  = f1_score(y_true, y_pred, zero_division=0)
-        fpr = ((y_pred==1) & (y_true==0)).sum() / max((y_true==0).sum(), 1)
-        results[name] = {
-            "precision": round(float(p),  4),
-            "recall":    round(float(r),  4),
-            "f1_score":  round(float(f1), 4),
-            "fpr":       round(float(fpr),4)
-        }
-
+    """Live model-versioned diagnostics, not held-out accuracy."""
+    from src.ensemble import evaluate_full
+    from src.live_scoring import MODEL_VERSION
     return jsonify({
-        "total_labelled": len(y_true),
-        "fraud_count":    int(y_true.sum()),
-        "models":         results
+        "model_version":MODEL_VERSION,
+        "scope":"in_sample_operational_not_independent",
+        "levels":evaluate_full()
     })
+
 
 # ════════════════════════════════════════════════════════════
 # ENDPOINT 8: Declarant Risk Profile
