@@ -1,4 +1,4 @@
-"""MMADF V2 operational scoring engine.
+"""MMADF V3 operational scoring engine with regime-specific calibration.
 
 Database transactions -> causal feature vectors -> fitted Isolation Forest and
 genuine PyTorch LSTM autoencoder -> calibrated score -> versioned DB alerts.
@@ -22,10 +22,11 @@ from sklearn.ensemble import IsolationForest
 from sklearn.preprocessing import StandardScaler
 
 from src.config import DB_CONFIG, FEATURES, MODEL_DIR
+from src.conditional_calibration import calibrate_regimes, classify_regimes, confusion
 
-MODEL_VERSION = "mmadf-v2-lstm-2026"
+MODEL_VERSION = "mmadf-v3-coldstart-2026"
 SEQ_LEN = 5
-MODEL_FILE = Path(MODEL_DIR) / "mmadf_v2_artifacts.joblib"
+MODEL_FILE = Path(MODEL_DIR) / "mmadf_v3_artifacts.joblib"
 SEED = 42
 
 
@@ -152,12 +153,22 @@ def fit_artifacts(df, f, windows):
         raise ValueError("At least 500 transactions required for calibrated training")
     cut, cal_end = int(n*.60), int(n*.80)
     labels = df["is_fraud_confirmed"]
-    train_normal = np.flatnonzero((np.arange(n) < cut) & labels.eq(False).to_numpy())
+    # Early first-sequence rows are extremely rare in the later chronological
+    # calibration period. Reserve cold-start normal rows BEFORE IF fitting:
+    # they never enter the IF fit or IF normalisation. Warm threshold tuning
+    # remains in the later chronological calibration period.
+    normal = labels.eq(False).to_numpy()
+    prefix_normal = (np.arange(n) < cut) & normal
+    cold_reference = np.flatnonzero(prefix_normal & (windows[:,0] < 0))
+    train_normal = np.flatnonzero(prefix_normal & (windows[:,0] >= 0))
     cal_normal = np.flatnonzero(
-        (np.arange(n) >= cut) & (np.arange(n) < cal_end) & labels.eq(False).to_numpy()
+        (np.arange(n) >= cut) & (np.arange(n) < cal_end) & normal
     )
-    if len(train_normal) < 200 or len(cal_normal) < 100:
-        raise ValueError("Insufficient confirmed legitimate samples for calibration")
+    if len(train_normal) < 200 or len(cal_normal) < 100 or len(cold_reference) < 30:
+        raise ValueError(
+            f"Insufficient normal samples: training={len(train_normal)}, "
+            f"warm calibration={len(cal_normal)}, cold reference={len(cold_reference)}"
+        )
     scaler = StandardScaler().fit(f[train_normal])
     x = scaler.transform(f)
     detector = IsolationForest(n_estimators=200, random_state=SEED, n_jobs=2)
@@ -186,57 +197,68 @@ def fit_artifacts(df, f, windows):
     normal_errors = errors[train_window_ids]
     _, temporal_q = _normalizer(normal_errors, normal_errors)
     temporal = _norm_apply(errors, temporal_q)
+    # Select hybrid weight ONLY on warm calibration rows. The IF-only cold
+    # fallback must not use a hybrid threshold or distort weight selection.
     calibration = np.arange(cut, cal_end)
-    # All models use the SAME calibrated score and distinct two alert budgets.
-    # Choose weight by calibration F1. This is model selection, not an
-    # independent performance evaluation.
-    best = (-1., .5, None)
-    for weight in (.25, .50, .75, .90):
-        scores = np.where(np.isfinite(temporal),
-                          weight*normalized_if+(1-weight)*temporal, normalized_if)
-        normal = scores[cal_normal]
-        threshold = float(np.quantile(normal, .95, method="higher"))
-        valid_label = labels.iloc[calibration].notna().to_numpy()
-        predicted = scores[calibration][valid_label] > threshold
-        truth = labels.iloc[calibration].to_numpy()[valid_label].astype(bool)
-        tp = int((predicted & truth).sum())
-        fp = int((predicted & ~truth).sum())
-        fn = int((~predicted & truth).sum())
-        f1 = 2*tp/max(2*tp+fp+fn, 1)
-        if f1 > best[0]:
-            best = (f1, weight, scores)
-    weight, scores = best[1], best[2]
-    tau1 = float(np.quantile(scores[cal_normal], .90, method="higher"))
-    tau2 = float(np.quantile(scores[cal_normal], .95, method="higher"))
-    if not tau2 >= tau1:
-        raise ValueError("Incorrect calibrated threshold ordering")
-    # Independent IF-only cutoffs support paired live diagnostic comparisons.
-    if_tau1 = float(np.quantile(normalized_if[cal_normal], .90, method="higher"))
-    if_tau2 = float(np.quantile(normalized_if[cal_normal], .95, method="higher"))
-    # One sealed chronological holdout from the SAME operational model build.
-    # Never optimise weights or thresholds using this final 20% partition.
-    evaluation = np.arange(cal_end,n)
-    evaluation = evaluation[labels.iloc[evaluation].notna().to_numpy()]
-    yy = labels.iloc[evaluation].astype(bool).to_numpy()
-    heldout = {}
-    for name, cutoff in (("level1",tau1),("level2",tau2)):
-        pred = scores[evaluation] > cutoff
-        tp=int((pred & yy).sum()); fp=int((pred & ~yy).sum())
-        tn=int((~pred & ~yy).sum()); fn=int((~pred & yy).sum())
-        heldout[name] = dict(n=int(len(yy)),tp=tp,fp=fp,tn=tn,fn=fn,
-            precision=tp/max(tp+fp,1),recall=tp/max(tp+fn,1),
-            f1=2*tp/max(2*tp+fp+fn,1),fpr=fp/max(fp+tn,1))
+    cal_warm = cal_normal[np.isfinite(temporal[cal_normal])]
+    if len(cal_warm) < 30:
+        raise ValueError("Not enough warm normal calibration sequences")
+    best=(-1.,.5)
+    for weight in (.25,.50,.75,.90):
+        weighted=weight*normalized_if+(1-weight)*np.where(np.isfinite(temporal),temporal,0.)
+        threshold=float(np.quantile(weighted[cal_warm],.95,method="higher"))
+        valid=calibration[np.isfinite(temporal[calibration])
+                          & labels.iloc[calibration].notna().to_numpy()]
+        truth=labels.iloc[valid].astype(bool).to_numpy()
+        pred=weighted[valid]>threshold
+        tp=int((pred & truth).sum());fp=int((pred & ~truth).sum())
+        fn=int((~pred & truth).sum())
+        f1=2*tp/max(2*tp+fp+fn,1)
+        if f1>best[0]:
+            best=(f1,weight)
+    weight=best[1]
+    mask=np.zeros(n,dtype=bool)
+    mask[cold_reference]=True
+    mask[cal_warm]=True
+    policy=calibrate_regimes(normalized_if,temporal,mask,weight)
+    decisions=classify_regimes(normalized_if,temporal,policy)
+    tau1=policy["hybrid_tau1"]
+    tau2=policy["hybrid_tau2"]
+    if_tau1=policy["if_tau1"]
+    if_tau2=policy["if_tau2"]
+
+    # Holdout is strictly excluded from this V3 fit, but has previously been
+    # inspected during V2 research. Treat V2/V3 comparisons as exploratory,
+    # not as a fresh, untouched confirmatory test.
+    evaluation=np.arange(cal_end,n)
+    evaluation=evaluation[labels.iloc[evaluation].notna().to_numpy()]
+    yy=labels.iloc[evaluation].astype(bool).to_numpy()
+    heldout={}
+    for label,level in (("level1",1),("level2",2)):
+        heldout[label]=confusion(yy,decisions["alert_level"][evaluation]>=level)
+    heldout["by_regime"]={}
+    for regime in ("IF-only","IF+LSTM"):
+        subs=evaluation[decisions["regime"][evaluation]==regime]
+        heldout["by_regime"][regime]={
+            "level1":confusion(labels.iloc[subs].astype(bool).to_numpy(),
+                               decisions["alert_level"][subs]>=1),
+            "level2":confusion(labels.iloc[subs].astype(bool).to_numpy(),
+                               decisions["alert_level"][subs]>=2)
+        }
     from scipy.stats import binomtest
+    # Paired comparison against a cold-only IF classifier uses its own
+    # calibrated cold threshold. NOT equivalent to prior V2 IF benchmark.
     if_only=normalized_if[evaluation]>if_tau2
-    hybrid=scores[evaluation]>tau2
+    hybrid=decisions["alert_level"][evaluation]>=2
     b=int(((hybrid==yy) & (if_only!=yy)).sum())
     c=int(((if_only==yy) & (hybrid!=yy)).sum())
-    heldout["mcnemar_level2_vs_if"] = dict(b=b,c=c,
-        exact_p=float(binomtest(min(b,c),b+c,.5).pvalue) if b+c else 1.,
-        scope="paired_correctness_sealed_holdout",
-        note="No Holm adjustment; single pre-specified comparison")
+    heldout["mcnemar_level2_vs_if"]=dict(
+        b=b,c=c,exact_p=float(binomtest(min(b,c),b+c,.5).pvalue) if b+c else 1.,
+        scope="exploratory_previously_inspected_holdout",
+        note="V2 holdout previously inspected; not confirmatory evidence")
 
     result = dict(
+        calibration_policy=policy,
         if_tau1=if_tau1, if_tau2=if_tau2,
         version=MODEL_VERSION, scaler=scaler, if_model=detector,
         lstm_state={k:v.cpu() for k,v in net.state_dict().items()},
@@ -262,7 +284,8 @@ def fit_artifacts(df, f, windows):
                 "tau1":tau1,"tau2":tau2,"if_tau1":if_tau1,"if_tau2":if_tau2,
                 "if_weight":weight,"training_normal":len(train_normal),
                 "calibration_normal":len(cal_normal),"sequence_length":SEQ_LEN,
-                "score_type":"continuous_unbounded","label":"MMADF V2 LSTM",
+                "score_type":"continuous_unbounded","label":"MMADF V3 IF+LSTM cold-start aware",
+                "calibration_policy":policy,
                 "training_end_dec_id":int(df.iloc[cut-1]["dec_id"]),
                 "sealed_holdout":heldout
             })))
@@ -302,14 +325,14 @@ def score_dataframe(df, artifacts):
     model.load_state_dict(artifacts["lstm_state"])
     errors = _lstm_errors(model, windows, x)
     temporal = _norm_apply(errors, artifacts["temporal_quantiles"])
-    weight = artifacts["if_weight"]
-    hybrid = np.where(np.isfinite(temporal),
-                      weight*if_scores+(1-weight)*temporal, if_scores)
-    levels = np.where(hybrid > artifacts["tau2"], 2,
-                      np.where(hybrid > artifacts["tau1"], 1, 0))
+    result=classify_regimes(if_scores,temporal,artifacts["calibration_policy"])
     return pd.DataFrame(dict(dec_id=df["dec_id"].astype(int),
                              if_score=if_scores, lstm_score=temporal,
-                             ensemble_score=hybrid, alert_level=levels)), f
+                             ensemble_score=result["score"],
+                             alert_level=result["alert_level"],
+                             scoring_regime=result["regime"],
+                             applied_tau1=result["tau1"],
+                             applied_tau2=result["tau2"])), f
 
 
 def _fraud_rule(f):
@@ -355,7 +378,7 @@ def run_detection_cycle(batch_size=500, dec_ids=None, force=False, verbose=False
         temporal=float(r.lstm_score) if np.isfinite(r.lstm_score) else None
         score=float(r.ensemble_score)
         vector={name:float(value) for name,value in zip(FEATURES,f[i])}
-        details.append(dict(dec_id=dec_id,if_score=float(r.if_score),
+        details.append(dict(dec_id=dec_id,scoring_regime=str(r.scoring_regime),if_score=float(r.if_score),
                             lstm_score=temporal,ensemble_score=score,
                             alert_level=level))
         score_rows.append((dec_id,float(r.if_score),temporal,score,Json(vector),MODEL_VERSION))
@@ -430,4 +453,7 @@ def run_detection_cycle(batch_size=500, dec_ids=None, force=False, verbose=False
                 alerts_l1=sum(v["alert_level"]==1 for v in details),
                 alerts_l2=sum(v["alert_level"]==2 for v in details),
                 version=MODEL_VERSION,tau1=art["tau1"],tau2=art["tau2"],
-                if_weight=art["if_weight"],details=details)
+                if_weight=art["if_weight"],
+                if_only=sum(v["scoring_regime"]=="IF-only" for v in details),
+                hybrid=sum(v["scoring_regime"]=="IF+LSTM" for v in details),
+                details=details)
