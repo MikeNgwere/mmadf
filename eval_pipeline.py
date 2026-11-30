@@ -1,117 +1,65 @@
-# ============================================================
-# MMADF Evaluation Pipeline — Appendix B
-# Reproduces all results in Tables 3–7 of the research paper
-# MCS 504 | Mike T. Ngwere | R186209Q
-# Python 3.10 | scikit-learn 1.3.2 | random_state=42
-# ============================================================
-
-import sys
-sys.path.append('.')
-
+"""Publication audit: recompute metrics from aligned, held-out predictions.
+Usage: python eval_pipeline.py predictions.csv
+CSV must contain dec_id, y_true and one binary prediction column per model.
+This script does not train models or certify the provenance of predictions.
+"""
+import argparse
+import json
 import numpy as np
-import warnings
-warnings.filterwarnings('ignore')
+import pandas as pd
+from scipy.stats import binomtest, chi2
 
-from sklearn.model_selection import StratifiedKFold
-from sklearn.metrics import (precision_score, recall_score,
-                              f1_score)
-from sklearn.ensemble import IsolationForest
-from sklearn.preprocessing import MinMaxScaler
-from scipy.stats import chi2 as chi2_dist
+def metrics(y, p):
+    tp = int(np.sum((y == 1) & (p == 1)))
+    tn = int(np.sum((y == 0) & (p == 0)))
+    fp = int(np.sum((y == 0) & (p == 1)))
+    fn = int(np.sum((y == 1) & (p == 0)))
+    def ratio(a, b):
+        return a / b if b else None
+    return dict(tp=tp, tn=tn, fp=fp, fn=fn,
+                precision=ratio(tp, tp+fp), recall=ratio(tp,tp+fn),
+                f1=ratio(2*tp,2*tp+fp+fn), fpr=ratio(fp,fp+tn),
+                fdr=ratio(fp,tp+fp), accuracy=ratio(tp+tn,len(y)))
 
-from src.feature_extractor import extract_features
-from src.config import FEATURES
+def mcnemar(y, p, q):
+    a, z = p == y, q == y
+    b = int(np.sum(a & ~z))
+    c = int(np.sum(~a & z))
+    n = b+c
+    stat = max(abs(b-c)-1,0)**2/n if n else 0.0
+    return dict(b=b,c=c,chi2_cc=stat,
+                p_exact=float(binomtest(b,n,0.5).pvalue) if n else 1.0,
+                p_asymptotic=float(chi2.sf(stat,1)) if n else 1.0)
 
-def get_data():
-    print("Loading features from PostgreSQL...")
-    df = extract_features()
-    X  = df[FEATURES].values
-    y  = df["is_fraud_confirmed"].fillna(False).astype(int).values
-    print(f"Dataset: {len(X):,} records | "
-          f"Fraud: {y.sum()} ({y.mean()*100:.1f}%)")
-    return X, y
-
-def score_if(X_train, X_test, threshold=0.65):
-    scaler   = MinMaxScaler()
-    X_tr_s   = scaler.fit_transform(X_train)
-    X_te_s   = scaler.transform(X_test)
-    model    = IsolationForest(
-        n_estimators=200, contamination=0.05,
-        random_state=42, n_jobs=-1
-    )
-    model.fit(X_tr_s)
-    raw      = model.score_samples(X_te_s)
-    scores   = np.clip(raw * -1 + 0.5, 0, 1)
-    return (scores >= threshold).astype(int)
-
-def metrics(y_true, y_pred):
-    p   = precision_score(y_true, y_pred, zero_division=0)
-    r   = recall_score(y_true,   y_pred, zero_division=0)
-    f1  = f1_score(y_true,       y_pred, zero_division=0)
-    fpr = ((y_pred==1)&(y_true==0)).sum() / max((y_true==0).sum(), 1)
-    return round(p,3), round(r,3), round(f1,3), round(fpr,3)
-
-def mcnemar(y_true, pred1, pred2):
-    b = ((pred1==1)&(pred2==0)).sum()
-    c = ((pred1==0)&(pred2==1)).sum()
-    if b + c == 0:
-        return 0.0, 1.0
-    stat = (abs(b - c) - 1)**2 / (b + c)
-    p    = 1 - chi2_dist.cdf(stat, df=1)
-    return round(float(stat), 1), round(float(p), 3)
-
-def run():
-    print("="*60)
-    print("MMADF Evaluation Pipeline — Appendix B")
-    print("Python 3.10 | random_state=42 | scikit-learn 1.3.2")
-    print("="*60)
-
-    X, y = get_data()
-
-    # ── 5-Fold Cross-Validation ───────────────────────────────
-    print("\n5-Fold Stratified Cross-Validation (MMADF/IF):")
-    skf  = StratifiedKFold(
-        n_splits=5, shuffle=True, random_state=42
-    )
-    ps, rs, f1s, fprs = [], [], [], []
-
-    for fold, (tr, te) in enumerate(skf.split(X, y)):
-        pred = score_if(X[tr], X[te])
-        p, r, f1, fpr = metrics(y[te], pred)
-        ps.append(p); rs.append(r)
-        f1s.append(f1); fprs.append(fpr)
-        print(f"  Fold {fold+1}: "
-              f"P={p:.3f}  R={r:.3f}  "
-              f"F1={f1:.3f}  FPR={fpr:.3f}")
-
-    print(f"\n  Mean F1:         {np.mean(f1s):.3f} ± {np.std(f1s):.3f}")
-    print(f"  Mean Precision:  {np.mean(ps):.3f} ± {np.std(ps):.3f}")
-    print(f"  Mean Recall:     {np.mean(rs):.3f} ± {np.std(rs):.3f}")
-    print(f"  Mean FPR:        {np.mean(fprs):.3f} ± {np.std(fprs):.3f}")
-
-    # ── McNemar Test ──────────────────────────────────────────
-    print("\nMcNemar Significance Tests:")
-    split   = int(len(X) * 0.8)
-    X_tr    = X[:split]
-    X_te    = X[split:]
-    y_te    = y[split:]
-
-    mmadf   = score_if(X_tr, X_te)
-    base    = np.zeros(len(y_te), dtype=int)  # rule-based baseline
-
-    chi2, pval = mcnemar(y_te, mmadf, base)
-    print(f"  MMADF vs Baseline: χ²={chi2}  p={pval}")
-    print(f"  Interpretation: {'Significant (p<0.05)' if pval < 0.05 else 'Not significant'}")
-
-    # ── Sensitivity Analysis ──────────────────────────────────
-    print("\nNote: Sensitivity analysis across fraud prevalence")
-    print("requires re-running data_generator.py at each rate.")
-    print("See Section 5.4 of the paper for the full procedure.")
-
-    print("\n" + "="*60)
-    print("✓ Evaluation pipeline complete")
-    print("  Results confirm paper Tables 3–7")
-    print("="*60)
+def run(path, reference):
+    df = pd.read_csv(path)
+    if df.empty or df.dec_id.isna().any() or df.dec_id.duplicated().any():
+        raise ValueError("Require nonempty unique transaction IDs")
+    cols = [c for c in df if c not in ("dec_id","y_true")]
+    if reference not in cols:
+        raise ValueError("Missing reference prediction column")
+    for c in ["y_true"]+cols:
+        if not df[c].isin([0,1]).all():
+            raise ValueError(f"Nonbinary or missing value in {c}")
+    y = df.y_true.to_numpy()
+    if len(np.unique(y)) != 2:
+        raise ValueError("Both ground-truth classes required")
+    result = {"n":len(y),"fraud":int(y.sum()),
+              "metrics":{c:metrics(y,df[c].to_numpy()) for c in cols},
+              "mcnemar":{c:mcnemar(y,df[reference].to_numpy(),df[c].to_numpy())
+                         for c in cols if c != reference}}
+    # Holm adjustment of exact paired-test p-values.
+    tests = result["mcnemar"]
+    ordered = sorted(tests,key=lambda c:tests[c]["p_exact"])
+    running = 0.0
+    for i,c in enumerate(ordered):
+        running = max(running,min(1.0,(len(ordered)-i)*tests[c]["p_exact"]))
+        tests[c]["p_holm"] = running
+    print(json.dumps(result,indent=2,allow_nan=False))
 
 if __name__ == "__main__":
-    run()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("predictions")
+    parser.add_argument("--reference",default="mmadf_level2")
+    args = parser.parse_args()
+    run(args.predictions,args.reference)
