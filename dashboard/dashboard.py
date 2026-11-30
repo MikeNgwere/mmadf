@@ -550,6 +550,14 @@ def login_page():
 def main_app():
     role  = st.session_state["role"]
     post  = st.session_state.get("border_post", "ZIMRA / UZ Research")
+    from src.live_scoring import MODEL_VERSION, SEQ_LEN
+    model_row = query("SELECT metadata FROM public.mmadf_model_artifacts WHERE model_version=%s", (MODEL_VERSION,))
+    live_v2 = not model_row.empty
+    meta = model_row.iloc[0]["metadata"] if live_v2 else {}
+    if isinstance(meta, str):
+        meta = json.loads(meta)
+    tau1 = float(meta.get("tau1", ENSEMBLE_LEVEL1))
+    tau2 = float(meta.get("tau2", ENSEMBLE_LEVEL2))
 
     # ── Model identity banner ─────────────────────────────
     st.markdown(
@@ -633,7 +641,7 @@ def main_app():
         k2.metric("Scored",          f"{scored:,}")
         k3.metric("L1 Alerts",       l1)
         k4.metric("L2 Alerts",       l2,
-                  delta=f"threshold ≥{ENSEMBLE_LEVEL2}",
+                  delta=f"threshold ≥{tau2}",
                   delta_color="inverse")
         k5.metric("Flagged",         flagged)
         k6.metric("Avg Score",       avg_s or "—")
@@ -659,10 +667,10 @@ def main_app():
                     opacity=0.72,
                     labels={"ensemble_score":"Score","count":"Records"}
                 )
-                fig.add_vline(x=ENSEMBLE_LEVEL1,line_dash="dash",
+                fig.add_vline(x=tau1,line_dash="dash",
                               line_color=AMBER,line_width=2,
                               annotation_text="L1")
-                fig.add_vline(x=ENSEMBLE_LEVEL2,line_dash="solid",
+                fig.add_vline(x=tau2,line_dash="solid",
                               line_color=RED,line_width=2,
                               annotation_text="L2")
                 fig.update_layout(
@@ -995,17 +1003,17 @@ def main_app():
                         }
                     )
                     fig_sc.add_hline(
-                        y=ENSEMBLE_LEVEL1,line_dash="dash",
+                        y=tau1,line_dash="dash",
                         line_color=AMBER,
                         annotation_text="L1"
                     )
                     fig_sc.add_hline(
-                        y=ENSEMBLE_LEVEL2,line_dash="solid",
+                        y=tau2,line_dash="solid",
                         line_color=RED,
                         annotation_text="L2"
                     )
                     fig_sc.add_vline(
-                        x=ENSEMBLE_LEVEL1,line_dash="dash",
+                        x=tau1,line_dash="dash",
                         line_color=AMBER
                     )
                     fig_sc.update_layout(
@@ -1029,12 +1037,12 @@ def main_app():
                                 "count":"Records"}
                     )
                     fig_h.add_vline(
-                        x=ENSEMBLE_LEVEL1,line_dash="dash",
+                        x=tau1,line_dash="dash",
                         line_color=AMBER,
                         annotation_text="L1"
                     )
                     fig_h.add_vline(
-                        x=ENSEMBLE_LEVEL2,line_dash="solid",
+                        x=tau2,line_dash="solid",
                         line_color=RED,
                         annotation_text="L2"
                     )
@@ -1212,9 +1220,9 @@ def main_app():
                             line=dict(color=TEAL, width=1.8, dash="dot"),
                             marker=dict(size=6, color=TEAL)
                         ))
-                        fig_hist.add_hline(y=ENSEMBLE_LEVEL1, line_dash="dash",
+                        fig_hist.add_hline(y=tau1, line_dash="dash",
                                            line_color=AMBER, annotation_text="L1 Review")
-                        fig_hist.add_hline(y=ENSEMBLE_LEVEL2, line_dash="solid",
+                        fig_hist.add_hline(y=tau2, line_dash="solid",
                                            line_color=RED,   annotation_text="L2 Enforce")
                         fig_hist.update_layout(
                             title=f"15-Transaction LSTM Window — {sel_ent}",
@@ -1241,7 +1249,7 @@ def main_app():
                                         line=dict(width=1, color="white")),
                             name="Transactions"
                         ))
-                        fig_if.add_hline(y=ENSEMBLE_LEVEL1, line_dash="dash",
+                        fig_if.add_hline(y=tau1, line_dash="dash",
                                          line_color=AMBER)
                         fig_if.update_layout(
                             title="IF Score vs LSTM Score (Window)",
@@ -1284,8 +1292,8 @@ def main_app():
                     (s.feature_vector->>'freq_30d')::float               AS freq_30d,
                     (s.feature_vector->>'freq_7d')::float                AS freq_7d,
                     (s.feature_vector->>'days_since_last')::float        AS days_since_last,
-                    CASE WHEN s.ensemble_score >= {ENSEMBLE_LEVEL2} THEN 'Anomalous (L2)'
-                         WHEN s.ensemble_score >= {ENSEMBLE_LEVEL1} THEN 'Anomalous (L1)'
+                    CASE WHEN s.ensemble_score >= {tau2} THEN 'Anomalous (L2)'
+                         WHEN s.ensemble_score >= {tau1} THEN 'Anomalous (L1)'
                          ELSE 'Normal' END AS status
                 FROM anomaly_scores s
                 WHERE s.feature_vector IS NOT NULL
