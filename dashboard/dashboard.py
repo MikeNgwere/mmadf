@@ -2098,6 +2098,35 @@ def main_app():
                                data=v32["metrics"].to_csv(index=False).encode("utf-8"),
                                file_name="mmadf_v32_group_splits.csv",
                                mime="text/csv",key="v32_download")
+        st.divider()
+        sh("V3.3 Declarant-Aware Calibration — Shadow Study")
+        st.caption("Compares V3.2 row-percentile thresholds against conservative "
+                   "bootstrap calibration across whole declarants. Both methods "
+                   "share the same training model and test cases. This is read-only.")
+        if st.button("▶ Run V3.3 Calibration & Robustness Study",
+                     key="v33_run",use_container_width=True):
+            with st.spinner("Running paired group-level calibration experiments..."):
+                try:
+                    from src.v33_robust_calibration import run_v33_study
+                    st.session_state["v33_study"]=run_v33_study()
+                    st.success("V3.3 calibration study completed; live V2 unchanged.")
+                except Exception as exc:
+                    st.error("V3.3 study failed without modifying live scores.")
+                    st.caption(f"{type(exc).__name__}: {exc}")
+        v33=st.session_state.get("v33_study")
+        if v33:
+            st.warning(v33["note"])
+            sh("Calibration strategies — five-split mean metrics")
+            st.dataframe(v33["summary"],hide_index=True,use_container_width=True)
+            sh("Paired effects of V3.3 relative to V3.2")
+            st.dataframe(v33["paired"],hide_index=True,use_container_width=True)
+            with st.expander("All calibration and holdout results"):
+                st.dataframe(v33["metrics"],hide_index=True,use_container_width=True)
+            st.download_button("Download V3.3 per-split CSV",
+                data=v33["metrics"].to_csv(index=False).encode("utf-8"),
+                file_name="mmadf_v33_group_calibration.csv",
+                mime="text/csv",key="v33_csv")
+            st.caption("Calibration upper confidence levels are NOT test-set FPR guarantees.")
     # ════════════════════════════════════════════════════════
     # PAGE: ADMIN
     # ════════════════════════════════════════════════════════
