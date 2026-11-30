@@ -2180,6 +2180,39 @@ def main_app():
                 data=v34["calibration"].to_csv(index=False).encode("utf-8"),
                 file_name="mmadf_v34_calibration.csv",mime="text/csv",
                 key="download_v34_calibration")
+        st.divider()
+        sh("V4 Integrated IF–LSTM Framework — Research Shadow")
+        st.caption("V4 fits a dedicated cold-start IF on first-four transactions and "
+                   "a genuine IF + LSTM autoencoder on later transactions. "
+                   "The comparison uses disjoint training, calibration and "
+                   "evaluation declarants; live V2 remains unchanged.")
+        if st.button("▶ Run V4 Integrated Shadow Validation",
+                     use_container_width=True,key="run_v4_integrated"):
+            with st.spinner("Training two regimes and evaluating held-out declarants..."):
+                try:
+                    from src.v4_integrated_shadow import run_v4_shadow_study
+                    st.session_state["v4_integrated_report"]=run_v4_shadow_study()
+                    st.success("V4 shadow scoring completed without operational database writes.")
+                except Exception as exc:
+                    st.error("V4 validation failed; the V2 operational model is unchanged.")
+                    st.caption(f"{type(exc).__name__}: {exc}")
+        v4=st.session_state.get("v4_integrated_report")
+        if v4:
+            st.warning(v4["note"])
+            st.caption("Exploratory results from previously inspected synthetic data. "
+                       "No independent prospective data have been evaluated.")
+            sh("Integrated Level 1 and Level 2 evaluation")
+            st.dataframe(v4["metrics"],hide_index=True,use_container_width=True)
+            sh("Regime and calibration details")
+            st.dataframe(v4["details"],hide_index=True,use_container_width=True)
+            st.download_button("Download V4 regime evaluation CSV",
+                data=v4["metrics"].to_csv(index=False).encode("utf-8"),
+                file_name="mmadf_v4_regime_evaluation.csv",
+                mime="text/csv",key="download_v4_metrics")
+            st.download_button("Download V4 calibration details CSV",
+                data=v4["details"].to_csv(index=False).encode("utf-8"),
+                file_name="mmadf_v4_calibration_details.csv",
+                mime="text/csv",key="download_v4_detail")
     # ════════════════════════════════════════════════════════
     # PAGE: ADMIN
     # ════════════════════════════════════════════════════════
