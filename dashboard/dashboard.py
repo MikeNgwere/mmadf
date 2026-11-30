@@ -1983,6 +1983,44 @@ def main_app():
             """)
             st.dataframe(status_df, use_container_width=True, hide_index=True)
 
+        st.divider()
+        sh("V3 Cold-Start Calibration — Shadow Comparison")
+        st.caption("V2 remains the operational scoring model. This preview can train "
+                   "a separately versioned V3 model and calculate a V2/V3 comparison. "
+                   "It does not update declarations, anomaly_scores or alerts.")
+        if st.button("▶ Train & Compare V3 (shadow only)",
+                     use_container_width=True,key="run_v3_shadow"):
+            with st.spinner("Training V3 and replaying frozen V2 predictions..."):
+                try:
+                    from src.v3_shadow_compare import run_shadow_comparison
+                    st.session_state["mmadf_v3_shadow"] = run_shadow_comparison()
+                    st.success("V3 shadow comparison completed. Operational V2 unchanged.")
+                except Exception as e:
+                    st.error("V3 shadow run failed. V2 remains operational.")
+                    st.caption(f"Diagnostic: {type(e).__name__}: {e}")
+        report = st.session_state.get("mmadf_v3_shadow")
+        if report:
+            st.warning("Exploratory comparison: this chronological test partition was "
+                       "already inspected for V2. Do not claim an independent "
+                       "confirmatory result or guaranteed improvement.")
+            c1,c2,c3 = st.columns(3)
+            c1.metric("Comparison transactions",report["evaluation_n"])
+            c2.metric("Cold-start in holdout",report["v3_holdout_regimes"]["cold"])
+            c3.metric("Warm LSTM in holdout",report["v3_holdout_regimes"]["warm"])
+            data = []
+            for regime,versions in report["confusion_by_regime"].items():
+                for model,tier_rows in versions.items():
+                    for tier,metric in tier_rows.items():
+                        data.append(dict(regime=regime,model=model,tier=tier,**metric))
+            st.dataframe(pd.DataFrame(data),hide_index=True,use_container_width=True)
+            sh("Exploratory Paired McNemar Test — Level 2")
+            st.write(f"b={report['exact_mcnemar']['b']}, "
+                     f"c={report['exact_mcnemar']['c']}, "
+                     f"exact p={report['exact_mcnemar']['p']:.5g}")
+            st.caption("A small p-value does not prove superior F1 or generalisation.")
+            with st.expander("Calibration details"):
+                st.json(report["v3_policy"])
+
     # ════════════════════════════════════════════════════════
     # PAGE: ADMIN
     # ════════════════════════════════════════════════════════
