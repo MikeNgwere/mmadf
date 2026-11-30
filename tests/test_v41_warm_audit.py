@@ -4,7 +4,7 @@ import numpy as np
 from src.v41_warm_audit import (
     audit_risk_availability,evaluate_warm_ablation,ARMS,MODES,
 )
-from tests.test_v4_integrated import synthetic_df
+from test_v4_integrated import synthetic_df
 
 
 class TestV41Audit(unittest.TestCase):
