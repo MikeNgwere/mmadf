@@ -455,11 +455,12 @@ def main():
 
     results["baselines"] = baseline_results
 
-    # ── McNemar Tests (MMADF L1 vs each baseline) ─────────────
-    print("\nMcNemar Significance Tests (MMADF L1 vs baselines):")
+    # ── McNemar Tests (MMADF L2 vs each baseline) ─────────────
+    # NOTE: compare Level 2 predictions (the enforcement tier)
+    print("\nMcNemar Significance Tests (MMADF L2 vs baselines):")
     mcnemar_results = {}
     for name, preds in baseline_preds.items():
-        mc = mcnemar_test(y_test, pred_l1, preds)
+        mc = mcnemar_test(y_test, pred_l2, preds)
         sig = "p<0.05 ✓" if mc["p"] < 0.05 else "n.s."
         print(f"  vs {name:20s}: "
               f"b={mc['b']:4d}  c={mc['c']:4d}  "
