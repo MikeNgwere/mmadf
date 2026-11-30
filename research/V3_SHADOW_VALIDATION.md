@@ -26,6 +26,12 @@ Consequently the final chronological holdout **cannot independently validate the
 
 A further study should evaluate genuinely new or held-out declarants, with no transactions from those declarants used in fitting or threshold selection. Do not construct an artificially strong comparison by moving already-inspected records into a supposedly untouched test sample.
 
+## Supplementary cold-start evaluation with unseen declarants
+
+The shadow comparison additionally trains a **separate** Isolation Forest on 70% of declarants, selects cold-start thresholds using 15% **different** declarants, and evaluates the first four declarations of the remaining 15% **unseen** declarants. The split uses a documented fixed seed (42), and the model/threshold selection do not use labels from the evaluation declarants. This estimates cold-start performance across entity groups.
+
+This supplementary model is *not* the operational V3 model; therefore, its precision, recall and FPR must not be cited as the operational V3 model's own results. The shared commodity-value baselines incorporate causally prior transactions from several groups, so this is an exploratory entity-disjoint test rather than a fully independent prospective deployment.
+
 ## Reproducing the shadow run
 
 1. Check out this branch and install the existing pinned CPU PyTorch environment.
