@@ -2040,6 +2040,37 @@ def main_app():
             with st.expander("Calibration details"):
                 st.json(report["v3_policy"])
 
+        st.divider()
+        sh("V3.1 Repeated Unseen-Declarant Validation")
+        st.caption("Non-destructive research study: current-transaction cold-start "
+                   "features versus two seven-feature IF baselines across five "
+                   "repeated group-disjoint splits. V2 live scoring is unchanged.")
+        if st.button("▶ Run V3.1 Cold-Start Study",key="run_v31_coldstudy",
+                     use_container_width=True):
+            with st.spinner("Training three IF configurations across five disjoint-group splits..."):
+                try:
+                    from src.v31_coldstart import run_v31_study
+                    st.session_state["v31_coldstudy"]=run_v31_study()
+                    st.success("V3.1 exploratory study completed, with no production writes.")
+                except Exception as err:
+                    st.error("V3.1 study did not finish; V2 operational results remain intact.")
+                    st.caption(f"{type(err).__name__}: {err}")
+        v31=st.session_state.get("v31_coldstudy")
+        if v31:
+            st.warning("Exploratory results on the previously inspected synthetic dataset. "
+                       "Repeated splits are correlated; these are not independent "
+                       "confirmatory trials or prospective real-world validation.")
+            st.caption(v31["features"])
+            sh("Cross-split mean metrics")
+            st.dataframe(v31["summary"],hide_index=True,use_container_width=True)
+            sh("Per-split confusion matrices and cluster bootstrap intervals")
+            st.dataframe(v31["runs"],hide_index=True,use_container_width=True)
+            st.download_button("Download V3.1 study (CSV)",
+                               v31["runs"].to_csv(index=False).encode("utf-8"),
+                               file_name="mmadf_v31_coldstart_repeated.csv",
+                               mime="text/csv",key="download_v31")
+            st.caption(v31["disclaimer"])
+
     # ════════════════════════════════════════════════════════
     # PAGE: ADMIN
     # ════════════════════════════════════════════════════════
