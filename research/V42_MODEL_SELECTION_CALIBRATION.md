@@ -28,3 +28,7 @@ The same 10k synthetic declarations have been studied repeatedly. Even after dis
 ## Running
 
 Open Streamlit **Detection → V4.2 Neutralized Warm-Policy Selection & Calibration** and run the shadow study. Export `mmadf_v42_policy_metrics.csv` and `mmadf_v42_calibration_diagnostics.csv`. Automated tests can be run with `python -m unittest discover -s tests -p 'test_*.py' -v`; no operational database write is included.
+
+### CI verification gate
+
+Do not merge V4.2 or represent its shadow study as operational until the full offline regression workflow reports success. Repository UI visibility and CI status are distinct from scientific held-out performance.\n
