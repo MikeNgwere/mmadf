@@ -2,7 +2,7 @@
 import unittest
 import numpy as np
 from src.v44_lstm_diagnostics import (
-    diagnose_seed,distribution_summary,normalization_audit,SEEDS,
+    diagnose_seed,distribution_summary,normalization_audit,SEEDS,\n    _resolve_lstm_training_indices,
 )
 from test_v4_integrated import synthetic_df
 
@@ -44,6 +44,25 @@ class TestV44(unittest.TestCase):
             self.assertAlmostEqual(left.raw_p95,right.raw_p95)
             self.assertAlmostEqual(left.normalized_p99,right.normalized_p99)
         np.testing.assert_allclose(cold_a.threshold,cold_b.threshold)
+
+    def test_missing_training_indices_reconstructed_exactly(self):
+        from src.v4_integrated_shadow import train_integrated
+        from src.live_scoring_v3 import causal_features
+        frame=synthetic_df()
+        scored,meta,_=train_integrated(frame,seed=42,epochs=1,
+                                       risk_features_mode="neutralized")
+        ordered=frame.sort_values(["submission_time","dec_id"]).reset_index(drop=True)
+        _,windows=causal_features(ordered)
+        expected=np.asarray(meta["lstm_training_indices"],dtype=int)
+        metadata_without_key=dict(meta)
+        metadata_without_key.pop("lstm_training_indices")
+        reconstructed=_resolve_lstm_training_indices(ordered,windows,
+                                                      metadata_without_key)
+        np.testing.assert_array_equal(reconstructed,expected)
+        bad=dict(meta)
+        bad["lstm_training_indices"]=expected[1:]
+        with self.assertRaisesRegex(AssertionError,"disagree"):
+            _resolve_lstm_training_indices(ordered,windows,bad)
 
     def test_unknown_seed_rejected(self):
         with self.assertRaisesRegex(ValueError,"preregistered"):

@@ -62,6 +62,25 @@ def _feature_contributions(net,x,windows,indices,feature_names,top_n=20):
         fraction_of_top_total=np.divide(high,overall) if overall>0 else np.zeros_like(high)))
 
 
+def _resolve_lstm_training_indices(frame,windows,meta):
+    """Recover exact training windows and verify supplied indices if present."""
+    group=frame.declarant_id.to_numpy()
+    normal=frame.is_fraud_confirmed.eq(False).to_numpy()
+    in_train=np.isin(group,meta["train_groups"])
+    warm=windows[:,0]>=0
+    candidates=np.flatnonzero(in_train & normal & warm)
+    recovered=np.asarray([i for i in candidates
+        if np.all(in_train[windows[i]]) and np.all(normal[windows[i]])],
+        dtype=int)
+    if len(recovered)<30:
+        raise ValueError("Insufficient all-normal LSTM training windows")
+    supplied=meta.get("lstm_training_indices")
+    if supplied is not None and not np.array_equal(
+            np.asarray(supplied,dtype=int),recovered):
+        raise AssertionError("LSTM training indices disagree with V4 reconstruction")
+    return recovered
+
+
 def diagnose_seed(df,seed=42,epochs=8,bootstraps=BOOTSTRAPS):
     """Read-only: exact V4 fitted weights and same aligned feature transformation."""
     if int(seed) not in SEEDS:
@@ -79,7 +98,7 @@ def diagnose_seed(df,seed=42,epochs=8,bootstraps=BOOTSTRAPS):
     if not np.isfinite(x).all():
         raise ValueError("Nonfinite standardized values")
     warm=windows[:,0]>=0
-    train=np.asarray(meta["lstm_training_indices"],dtype=int)
+    train=_resolve_lstm_training_indices(frame,windows,meta)
     cal=np.asarray(meta["warm_calibration_indices"],dtype=int)
     heldout=test[warm[test]]
     if min(map(len,(train,cal,heldout)))<30:
