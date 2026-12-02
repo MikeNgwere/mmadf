@@ -2393,12 +2393,26 @@ def main_app():
                     st.session_state["v44_history"]=history
                     st.success("V4.4 read-only diagnostic complete; V2 unchanged.")
                 except Exception as exc:
+                    # A generic failure banner cannot identify the broken
+                    # diagnostic stage. Show bounded application-frame location
+                    # and error type, without exposing DB credentials or raw
+                    # declaration contents to public dashboard visitors.
+                    import traceback
                     st.error("V4.4 diagnostic failed; no operational changes.")
-                    if isinstance(exc,(ValueError,AssertionError,TypeError,
-                                       RuntimeError,ImportError)):
-                        st.caption(f"Diagnostic: {type(exc).__name__}: {str(exc)[:320]}")
-                    else:
-                        st.caption(f"Diagnostic category: {type(exc).__name__}")
+                    frames=traceback.extract_tb(exc.__traceback__)
+                    code_frames=[fr for fr in frames if
+                                 "v44_lstm_diagnostics.py" in fr.filename or
+                                 "v4_integrated_shadow.py" in fr.filename]
+                    location=(code_frames[-1] if code_frames else
+                              (frames[-1] if frames else None))
+                    msg=str(exc).splitlines()[0][:280] if str(exc) else "No exception detail"
+                    st.caption(f"Diagnostic: {type(exc).__name__}: {msg}")
+                    if location:
+                        st.caption("Failure location: "+
+                            f"{location.filename.rsplit('/',1)[-1]}:"+
+                            f"{location.lineno} in {location.name}")
+                    st.info("Copy both diagnostic lines above so the exact "+
+                            "V4.4 failure can be corrected.")
         v44_history=st.session_state.get("v44_history",{})
         if v44_history:
             st.warning("Exploratory analysis of repeatedly inspected synthetic "
