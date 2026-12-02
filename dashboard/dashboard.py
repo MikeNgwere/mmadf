@@ -2313,6 +2313,66 @@ def main_app():
                 data=v42["calibration"].to_csv(index=False).encode("utf-8"),
                 file_name="mmadf_v42_calibration_diagnostics.csv",mime="text/csv",
                 key="v42_calibration_csv")
+        st.divider()
+        sh("V4.3 Robustness, Cold Calibration & LSTM Tail Audit — Research Shadow")
+        st.caption("Run one predeclared declarant-disjoint seed per click. "
+                   "Tests dedicated cold-start IF and genuine warm LSTM under "
+                   "normal-percentile and group-bootstrap calibration. "
+                   "The same synthetic dataset is reused; overlapping splits "
+                   "are exploratory, not independent external validation.")
+        seed_v43=st.selectbox("V4.3 declarant split (one run per selection)",
+                             [11,23,42,57,101],index=2,key="v43_seed")
+        if st.button("▶ Run V4.3 Selected Split",use_container_width=True,
+                     key="run_v43"):
+            with st.spinner("Training V4.3 cold/warm models and auditing score tails..."):
+                try:
+                    from src.v43_robustness import run_v43_seed
+                    report=run_v43_seed(seed=int(seed_v43))
+                    history=st.session_state.get("v43_history",{})
+                    history[int(seed_v43)]=report
+                    st.session_state["v43_history"]=history
+                    st.success("V4.3 split completed without operational writes.")
+                except Exception as err:
+                    st.error("V4.3 study failed; V2 operational scores remain unchanged.")
+                    if isinstance(err,(ValueError,TypeError,RuntimeError,AssertionError)):
+                        st.caption(f"Diagnostic: {type(err).__name__}: {str(err)[:300]}")
+                    else:
+                        st.caption(f"Diagnostic category: {type(err).__name__}")
+        v43_history=st.session_state.get("v43_history",{})
+        if v43_history:
+            from src.v43_robustness import summarize_v43
+            st.warning("Exploratory repeated splits overlap; do not treat "
+                       "their uncertainty estimates as independent trials. "
+                       "No independent validation dataset has been evaluated.")
+            st.caption("Completed predeclared splits: "+
+                       ", ".join(map(str,sorted(v43_history))))
+            v43_metrics=pd.concat([v["metrics"] for v in v43_history.values()],
+                                  ignore_index=True)
+            v43_tails=pd.concat([v["tails"] for v in v43_history.values()],
+                                ignore_index=True)
+            v43_paired=pd.concat([v["paired"] for v in v43_history.values()],
+                                 ignore_index=True)
+            sh("Cold and warm: cross-split summary")
+            st.dataframe(summarize_v43(v43_metrics),hide_index=True,
+                         use_container_width=True)
+            sh("Per-split calibration performance")
+            st.dataframe(v43_metrics,hide_index=True,use_container_width=True)
+            sh("LSTM and cold IF score-tail distributions")
+            st.dataframe(v43_tails,hide_index=True,use_container_width=True)
+            sh("Clustered paired bootstrap minus percentile differences")
+            st.dataframe(v43_paired,hide_index=True,use_container_width=True)
+            st.download_button("Download V4.3 per-split metrics CSV",
+                data=v43_metrics.to_csv(index=False).encode("utf-8"),
+                file_name="mmadf_v43_regime_calibration.csv",mime="text/csv",
+                key="v43_metrics_csv")
+            st.download_button("Download V4.3 tail diagnostics CSV",
+                data=v43_tails.to_csv(index=False).encode("utf-8"),
+                file_name="mmadf_v43_score_tails.csv",mime="text/csv",
+                key="v43_tails_csv")
+            st.download_button("Download V4.3 paired uncertainty CSV",
+                data=v43_paired.to_csv(index=False).encode("utf-8"),
+                file_name="mmadf_v43_paired_intervals.csv",mime="text/csv",
+                key="v43_paired_csv")
     # ════════════════════════════════════════════════════════
     # PAGE: ADMIN
     # ════════════════════════════════════════════════════════
