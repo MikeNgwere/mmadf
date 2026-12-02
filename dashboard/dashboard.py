@@ -2373,6 +2373,63 @@ def main_app():
                 data=v43_paired.to_csv(index=False).encode("utf-8"),
                 file_name="mmadf_v43_paired_intervals.csv",mime="text/csv",
                 key="v43_paired_csv")
+        st.divider()
+        sh("V4.4 LSTM Reconstruction Error & Normalization Diagnostic — Shadow")
+        st.caption("Attribution-only: inspects raw reconstruction MSE, "
+                   "training P95–P50 normalization spread, standardized "
+                   "input extremes and aggregate feature contributions. "
+                   "Also repeats cold-start threshold checks without "
+                   "changing detector weights or live V2.")
+        seed_v44=st.selectbox("V4.4 diagnostic split",
+            [11,23,42,57,101],index=2,key="v44_seed")
+        if st.button("▶ Run V4.4 Diagnostic",use_container_width=True,
+                     key="run_v44"):
+            with st.spinner("Replaying frozen LSTM weights and analyzing raw errors..."):
+                try:
+                    from src.v44_lstm_diagnostics import run_v44_seed
+                    result=run_v44_seed(seed=int(seed_v44))
+                    history=st.session_state.get("v44_history",{})
+                    history[int(seed_v44)]=result
+                    st.session_state["v44_history"]=history
+                    st.success("V4.4 read-only diagnostic complete; V2 unchanged.")
+                except Exception as exc:
+                    st.error("V4.4 diagnostic failed; no operational changes.")
+                    if isinstance(exc,(ValueError,AssertionError,TypeError,
+                                       RuntimeError,ImportError)):
+                        st.caption(f"Diagnostic: {type(exc).__name__}: {str(exc)[:320]}")
+                    else:
+                        st.caption(f"Diagnostic category: {type(exc).__name__}")
+        v44_history=st.session_state.get("v44_history",{})
+        if v44_history:
+            st.warning("Exploratory analysis of repeatedly inspected synthetic "
+                       "records. Score extremes do not establish their cause, "
+                       "and no prospective validation has been performed.")
+            st.caption("Completed splits: "+
+                       ", ".join(map(str,sorted(v44_history))))
+            summary=pd.concat([v["summary"] for v in v44_history.values()],
+                              ignore_index=True)
+            features=pd.concat([v["features"] for v in v44_history.values()],
+                               ignore_index=True)
+            cold=pd.concat([v["cold"] for v in v44_history.values()],
+                           ignore_index=True)
+            sh("Raw LSTM MSE vs normalized scores and input scaling")
+            st.dataframe(summary,hide_index=True,use_container_width=True)
+            sh("Aggregated feature contributions to largest reconstruction errors")
+            st.dataframe(features,hide_index=True,use_container_width=True)
+            sh("Cold IF calibration reference")
+            st.dataframe(cold,hide_index=True,use_container_width=True)
+            st.download_button("Download V4.4 LSTM score audit CSV",
+                data=summary.to_csv(index=False).encode("utf-8"),
+                file_name="mmadf_v44_lstm_score_audit.csv",mime="text/csv",
+                key="v44_summary_csv")
+            st.download_button("Download V4.4 feature attribution CSV",
+                data=features.to_csv(index=False).encode("utf-8"),
+                file_name="mmadf_v44_feature_attribution.csv",mime="text/csv",
+                key="v44_features_csv")
+            st.download_button("Download V4.4 cold calibration CSV",
+                data=cold.to_csv(index=False).encode("utf-8"),
+                file_name="mmadf_v44_cold_calibration.csv",mime="text/csv",
+                key="v44_cold_csv")
     # ════════════════════════════════════════════════════════
     # PAGE: ADMIN
     # ════════════════════════════════════════════════════════
