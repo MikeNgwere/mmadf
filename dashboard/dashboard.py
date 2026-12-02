@@ -2398,7 +2398,6 @@ def main_app():
                     # and error type, without exposing DB credentials or raw
                     # declaration contents to public dashboard visitors.
                     import traceback
-                    st.error("V4.4 diagnostic failed; no operational changes.")
                     frames=traceback.extract_tb(exc.__traceback__)
                     code_frames=[fr for fr in frames if
                                  "v44_lstm_diagnostics.py" in fr.filename or
@@ -2406,6 +2405,7 @@ def main_app():
                     location=(code_frames[-1] if code_frames else
                               (frames[-1] if frames else None))
                     msg=str(exc).splitlines()[0][:280] if str(exc) else "No exception detail"
+                    st.error(f"V4.4 diagnostic failed — {type(exc).__name__}: {msg}. No operational changes.")
                     st.caption(f"Diagnostic: {type(exc).__name__}: {msg}")
                     if location:
                         st.caption("Failure location: "+
