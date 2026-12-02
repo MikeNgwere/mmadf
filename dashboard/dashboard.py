@@ -2269,6 +2269,50 @@ def main_app():
                 v41["feature_audit"].to_csv(index=False).encode("utf-8"),
                 file_name="mmadf_v41_feature_time_audit.csv",
                 mime="text/csv",key="v41_features_export")
+        st.divider()
+        sh("V4.2 Neutralized Warm-Policy Selection & Calibration — Shadow Study")
+        st.caption("Compares LSTM-only, IF+LSTM and nested Hybrid-L1/LSTM-L2 "
+                   "policies on identical unseen-declarant warm records. "
+                   "Uses neutralized mutable risk features and normal-only "
+                   "calibration declarants. No operational model promotion.")
+        if st.button("▶ Run V4.2 Policy & Calibration Study",
+                     key="v42_run",use_container_width=True):
+            with st.spinner("Evaluating frozen warm policies and calibration strategies..."):
+                try:
+                    from src.v42_policy_calibration import run_v42_study
+                    st.session_state["v42_report"]=run_v42_study()
+                    st.success("V4.2 exploratory policy study completed; operational V2 unchanged.")
+                except Exception as exc:
+                    st.session_state.pop("v42_report",None)
+                    st.error("V4.2 policy study failed; no live alerts or models modified.")
+                    if isinstance(exc,(ValueError,TypeError,RuntimeError,AssertionError)):
+                        st.caption(f"Diagnostic: {type(exc).__name__}: {str(exc)[:280]}")
+                    else:
+                        st.caption(f"Diagnostic category: {type(exc).__name__}")
+        v42=st.session_state.get("v42_report")
+        if v42:
+            st.warning(v42["note"])
+            method=st.selectbox("Calibration approach",
+                ["row_percentile","group_bootstrap"],
+                format_func=lambda m: {
+                    "row_percentile":"Normal-only percentile",
+                    "group_bootstrap":"Group-bootstrap conservative"}.get(m,m),
+                key="v42_calibration_method")
+            subset=v42["metrics"][v42["metrics"].calibration_method==method]
+            sh("Matched held-out model policy outcomes")
+            st.dataframe(subset,hide_index=True,use_container_width=True)
+            sh("Normal calibration vs held-out score-tail diagnostics")
+            st.dataframe(
+                v42["calibration"][v42["calibration"].calibration_method==method],
+                hide_index=True,use_container_width=True)
+            st.download_button("Download V4.2 model policy CSV",
+                data=v42["metrics"].to_csv(index=False).encode("utf-8"),
+                file_name="mmadf_v42_policy_metrics.csv",mime="text/csv",
+                key="v42_metrics_csv")
+            st.download_button("Download V4.2 calibration diagnostics CSV",
+                data=v42["calibration"].to_csv(index=False).encode("utf-8"),
+                file_name="mmadf_v42_calibration_diagnostics.csv",mime="text/csv",
+                key="v42_calibration_csv")
     # ════════════════════════════════════════════════════════
     # PAGE: ADMIN
     # ════════════════════════════════════════════════════════
