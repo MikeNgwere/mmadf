@@ -2449,7 +2449,7 @@ def main_app():
     # PAGE: MANUSCRIPT APPENDIX SCREENSHOT MODE
     # ════════════════════════════════════════════════════════
     elif "Paper Appendix" in page:
-        from dashboard.appendix_paper_views import render_appendix
+        from appendix_paper_views import render_appendix
         render_appendix(query)
 
     # ════════════════════════════════════════════════════════
