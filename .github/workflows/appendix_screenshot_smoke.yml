@@ -1,0 +1,22 @@
+name: Paper appendix screenshot smoke tests
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [paper-appendix-screenshot-views]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Install screen dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy==1.26.4 pandas==2.2.2 streamlit==1.35.0 plotly==5.22.0
+      - name: Compile screenshot views and navigation
+        run: python -m py_compile dashboard/appendix_paper_views.py dashboard/dashboard.py
+      - name: Run pure screenshot regression tests
+        run: python -m unittest discover -s tests -p 'test_appendix_paper_views.py' -v

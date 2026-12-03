@@ -602,6 +602,7 @@ def main_app():
         "👥  Declarants",
         "📦  Commodities",
         "⚙️  Detection",
+        "📸  Paper Appendix",
     ]
 
     # ── Tab-style main navigation ─────────────────────────
@@ -2444,6 +2445,13 @@ def main_app():
                 data=cold.to_csv(index=False).encode("utf-8"),
                 file_name="mmadf_v44_cold_calibration.csv",mime="text/csv",
                 key="v44_cold_csv")
+    # ════════════════════════════════════════════════════════
+    # PAGE: MANUSCRIPT APPENDIX SCREENSHOT MODE
+    # ════════════════════════════════════════════════════════
+    elif "Paper Appendix" in page:
+        from dashboard.appendix_paper_views import render_appendix
+        render_appendix(query)
+
     # ════════════════════════════════════════════════════════
     # PAGE: ADMIN
     # ════════════════════════════════════════════════════════
