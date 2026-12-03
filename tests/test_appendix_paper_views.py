@@ -6,6 +6,15 @@ from dashboard.appendix_paper_views import (
 )
 
 class TestAppendixPaperViews(unittest.TestCase):
+    def test_dashboard_uses_local_appendix_import(self):
+        # When dashboard/dashboard.py is run directly by Streamlit,
+        # 'dashboard' can resolve to dashboard.py, not its sibling folder.
+        from pathlib import Path
+        source=(Path(__file__).resolve().parents[1]/
+                "dashboard"/"dashboard.py").read_text(encoding="utf-8")
+        self.assertIn("from appendix_paper_views import render_appendix",source)
+        self.assertNotIn("from dashboard.appendix_paper_views import",source)
+
     def test_five_distinct_paper_screens(self):
         self.assertEqual(len(SCREENS),5)
         self.assertEqual(len(set(SCREENS)),5)
